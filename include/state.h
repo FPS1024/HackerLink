@@ -87,10 +87,15 @@ inline bool      qrDrawn = false;        // QR bitmap already built for this vis
 inline MenuId currentMenu = MENU_MAIN;
 inline int    menuIndex = 0;
 inline int    menuTop = 0;              // first visible row of the 3-row window
-inline const char* placeholderLabel = "";
-inline uint8_t sysInfoPage = 0;   // page of the System Info booklet
 inline int    menuSavedIndex[MENU_COUNT] = {0};  // per-level cursor memory
-inline int    menuSavedTop[MENU_COUNT]   = {0};  // title of the stub screen
+inline int    menuSavedTop[MENU_COUNT]   = {0};
+inline const char* placeholderLabel = "";        // title of the stub screen
+
+// ---- Pages that keep their own cursor ----
+inline uint8_t sysInfoPage = 0;   // page of the System Info booklet
+inline int     wifiApIndex = 0;   // cursor of the Wi-Fi list
+inline int     wifiApTop = 0;     // first visible row of the Wi-Fi list
+inline uint8_t apInfoPage = 0;    // sub-page of the beacon view
 
 // ---- Module behaviour switches ----
 inline bool captureEnabled = true;   // false while the monitor-only entry is open

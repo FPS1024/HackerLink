@@ -53,6 +53,12 @@
 //   src/ook.cpp         OOK edge capture, burst record, verbatim replay
 //   src/storage.cpp     NVS persistence, record add/delete
 //   src/ui.cpp          OLED drawing, button scanning, page logic
+//   src/wifi_scan.cpp   Wi-Fi scanner (async sweep, sorted by RSSI)
+//   src/ap_info.cpp     raw beacon parser (ciphers, PMF, HT, vendor IEs)
+//   src/wifi_ap.cpp     access point mode (per-board credentials, join QR)
+//   src/qr.cpp          QR rendering on top of the vendored qrcodegen
+//   src/ota.cpp         firmware upload endpoint (Update.h + WebServer)
+//   src/sysinfo.cpp     flash geometry, read once at boot
 //   src/util.cpp        serial helpers
 //   HackerLink.ino      setup() / loop() only
 //
@@ -155,12 +161,32 @@ inline const unsigned long REARM_TIME_MS = 1200;
 inline const int CAPTURE_SIZE = 20;
 inline const int PAYLOAD_KEEP = 6;
 
-// ---- Repository URL, shown as a QR code on the About screen ----
-// Documentation only: the symbol itself is a baked module table in src/qr.cpp.
-// If this string changes, regenerate that table.
-// Keep it short: every extra character can push the symbol to the next
-// version, and a bigger symbol means fewer pixels per module on a 128x64 panel.
-#define REPO_URL "https://github.com/FPS1024/HackerLink"
+// ---- Access point mode ----
+// The board can raise its own 2.4 GHz network so a phone or laptop can join it.
+// Credentials are generated on first boot and stored in NVS, never compiled in:
+// a public repository therefore contains no usable default password.
+inline const uint8_t  AP_CHANNEL           = 6;
+inline const uint8_t  AP_MAX_CLIENTS       = 4;
+inline const int      AP_PASS_LEN          = 8;
+// No client joined for this long and the access point shuts itself down, so it
+// does not keep broadcasting the device name while the board is in a pocket.
+inline const unsigned long AP_IDLE_TIMEOUT_MS = 300000UL;   // 5 minutes
+
+// ---- OTA update ----
+// The access point listens on this port; the upload goes to /update, so the
+// command is "curl -F 'firmware=@build.bin' http://192.168.4.1:8080/update".
+inline const uint16_t OTA_PORT = 8080;
+// Bytes the multipart envelope adds to Content-Length; only used so the progress
+// bar does not stall a percent short of the end.
+inline const unsigned long OTA_ENVELOPE_BYTES = 256;
+
+// ---- Repository URL, shown on the About screen ----
+// REPO_SLUG is what the About screen prints; REPO_URL is the full address for
+// the documentation. Neither is drawn as a QR symbol any more - the join QR of
+// access point mode took that job over, and it is the one that actually has to
+// be scanned.
+#define REPO_SLUG "FPS1024/HackerLink"
+#define REPO_URL  "https://github.com/" REPO_SLUG
 
 // ---- Timing ----
 inline const unsigned long SAMPLE_INTERVAL = 250;

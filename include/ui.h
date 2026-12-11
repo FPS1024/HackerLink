@@ -33,7 +33,12 @@ void drawAbout();
 void drawMonitorPage();
 void drawDeviceManagerPage();
 void drawPlaceholderPage();
-void drawQrPage();
+void drawWifiScanPage();
+void drawWifiApPage();
+void drawWifiApInfoPage();
+void drawWifiApModePage();
+void drawWifiApQrPage();
+void drawOtaPage();
 
 const char* modeText();
 

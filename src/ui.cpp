@@ -64,6 +64,25 @@ void gotoPage(Page page) {
 
   qrDrawn = false;   // any page change invalidates the cached QR bitmap
 
+  // The ESP32 runs one radio at a time: as soon as we are not on a Wi-Fi screen
+  // the Wi-Fi front end (and the beacon sniffer) is shut down again, otherwise
+  // its coexistence timers disturb sub-GHz capture. Access point mode keeps the
+  // radio alive across its two pages - the join QR has to work while someone is
+  // actually standing there with a phone - but not beyond them.
+  bool apFamily = (page == WIFI_APMODE_PAGE || page == WIFI_APQR_PAGE ||
+                   page == OTA_PAGE);
+
+  if (page != WIFI_SCAN_PAGE && page != WIFI_AP_PAGE &&
+      page != WIFI_APINFO_PAGE && !apFamily) {
+
+    apInfoStop();
+
+    // Stops the upload server before the interface it is bound to disappears.
+    otaLeave();
+    apModeStop();
+    wifiScanLeave();
+  }
+
   switch (page) {
 
     case OOK_RX_PAGE:
@@ -80,6 +99,45 @@ void gotoPage(Page page) {
     case LISTENING_PAGE:
     case TRANSMIT_PAGE:
       radioEnterPacketRx();
+      break;
+
+    case WIFI_SCAN_PAGE:
+      rawDisarm();       // one radio at a time
+      apInfoStop();
+      wifiScanEnter();
+      break;
+
+    case WIFI_AP_PAGE:
+      apInfoStop();
+      break;
+
+    case WIFI_APINFO_PAGE:
+      rawDisarm();
+      apInfoPage = 0;
+      apInfoStart(apAt(wifiApIndex));
+      break;
+
+    case WIFI_APMODE_PAGE:
+      // Only enter the switch page with the radio free; whether the access
+      // point itself is up is the user's call, not the page's.
+      rawDisarm();       // one radio at a time
+      apInfoStop();
+
+      if (!apRunning()) {
+        wifiScanLeave();
+      }
+
+      break;
+
+    case WIFI_APQR_PAGE:
+      rawDisarm();
+      break;
+
+    case OTA_PAGE:
+      rawDisarm();       // one radio at a time
+      apInfoStop();
+      wifiScanLeave();
+      otaEnter();
       break;
 
     case MENU_PAGE:
@@ -364,24 +422,125 @@ void handleButton(int key) {
   }
 
   // ABOUT
+  // OK is deliberately unused: the repository QR used to live here, but
+  // redrawing a full white sheet made leaving the page stall for a moment, and
+  // the symbol nobody actually scans was not worth that. Long press OK opens
+  // the OTA page instead, which is something the hands can use.
   if (currentPage == ABOUT_PAGE) {
 
     if (key == 2) {
       menuOpen(MENU_MAIN);
     }
 
-    else if (key == 3) {
-      gotoPage(QR_PAGE);
+    return;
+  }
+
+  // OTA UPDATE
+  if (currentPage == OTA_PAGE) {
+
+    if (key == 2) {
+      gotoPage(ABOUT_PAGE);
     }
 
     return;
   }
 
-  // QR CODE
-  if (currentPage == QR_PAGE) {
+  // WIFI LIST
+  if (currentPage == WIFI_SCAN_PAGE) {
+
+    int count = apCount();
+
+    if (key == 0 && count > 0) {
+      wifiApIndex = (wifiApIndex + count - 1) % count;
+    }
+
+    else if (key == 1 && count > 0) {
+      wifiApIndex = (wifiApIndex + 1) % count;
+    }
+
+    else if (key == 3 && count > 0) {
+      gotoPage(WIFI_AP_PAGE);
+    }
+
+    else if (key == 2) {
+      gotoPage(MENU_PAGE);
+    }
+
+    return;
+  }
+
+  // WIFI DETAIL
+  if (currentPage == WIFI_AP_PAGE) {
+
+    int count = apCount();
+
+    if (key == 0 && count > 0) {
+      wifiApIndex = (wifiApIndex + count - 1) % count;
+    }
+
+    else if (key == 1 && count > 0) {
+      wifiApIndex = (wifiApIndex + 1) % count;
+    }
+
+    else if (key == 3) {
+      gotoPage(WIFI_APINFO_PAGE);
+    }
+
+    else if (key == 2) {
+      gotoPage(WIFI_SCAN_PAGE);
+    }
+
+    return;
+  }
+
+  // BEACON VIEW
+  if (currentPage == WIFI_APINFO_PAGE) {
+
+    if (key == 0) {
+      apInfoPage = (apInfoPage + 2) % 3;
+    }
+
+    else if (key == 1) {
+      apInfoPage = (apInfoPage + 1) % 3;
+    }
+
+    else if (key == 3) {
+      apInfoStart(apAt(wifiApIndex));
+    }
+
+    else if (key == 2) {
+      gotoPage(WIFI_AP_PAGE);
+    }
+
+    return;
+  }
+
+  // ACCESS POINT MODE
+  // OK is the switch itself; UP shows the join QR while the network is up.
+  // A new password is a long press, so it cannot happen by accident: every
+  // client already joined would be kicked off.
+  if (currentPage == WIFI_APMODE_PAGE) {
+
+    if (key == 3) {
+      apModeToggle();
+    }
+
+    else if (key == 0 && apRunning()) {
+      gotoPage(WIFI_APQR_PAGE);
+    }
+
+    else if (key == 2) {
+      gotoPage(MENU_PAGE);
+    }
+
+    return;
+  }
+
+  // ACCESS POINT JOIN QR
+  if (currentPage == WIFI_APQR_PAGE) {
 
     if (key == 2) {
-      gotoPage(ABOUT_PAGE);
+      gotoPage(WIFI_APMODE_PAGE);
     }
 
     return;
@@ -437,7 +596,9 @@ void pollButtons() {
           }
 
           else if (i == 3 && (currentPage == CAPTURE_LOG_PAGE ||
-                              currentPage == OOK_LIST_PAGE)) {
+                              currentPage == OOK_LIST_PAGE ||
+                              currentPage == WIFI_APMODE_PAGE ||
+                              currentPage == ABOUT_PAGE)) {
 
             okPressStarted = millis();
             okLongPressHandled = false;
@@ -461,6 +622,10 @@ void pollButtons() {
 
             if (currentPage == OOK_LIST_PAGE && frameCount > 0) {
               handleButton(3);          // short press = replay
+            }
+
+            else if (currentPage == WIFI_APMODE_PAGE) {
+              handleButton(3);          // short press = switch the access point
             }
           }
 
@@ -527,6 +692,36 @@ void pollButtons() {
     backLongPressHandled = true;
 
     gotoPage(LABEL_PAGE);
+  }
+
+  // long press OK on the About page = firmware update over the access point
+  if (
+    !splashActive &&
+    currentPage == ABOUT_PAGE &&
+    buttonState[3] == LOW &&
+    okPressStarted > 0 &&
+    !okLongPressHandled &&
+    millis() - okPressStarted >= LONG_PRESS_MS
+  ) {
+
+    okLongPressHandled = true;
+
+    gotoPage(OTA_PAGE);
+  }
+
+  // long press OK on the access point page = new password
+  if (
+    !splashActive &&
+    currentPage == WIFI_APMODE_PAGE &&
+    buttonState[3] == LOW &&
+    okPressStarted > 0 &&
+    !okLongPressHandled &&
+    millis() - okPressStarted >= LONG_PRESS_MS
+  ) {
+
+    okLongPressHandled = true;
+
+    apModeRegenerate();
   }
 }
 
@@ -1285,9 +1480,23 @@ void drawSystemInfo() {
                (unsigned long)getCpuFrequencyMhz());
       display.drawStr(3, 43, buf);
 
-      snprintf(buf, sizeof(buf), "FLASH %luMB  PSRAM %s",
-               (unsigned long)(ESP.getFlashChipSize() / (1024UL * 1024UL)),
-               (ESP.getPsramSize() > 0) ? "yes" : "no");
+      // Chip size is what the chip really has; MAP is how much of it this
+      // firmware's partition table reaches. When they differ the rest is simply
+      // unused, which is the usual reason a 16 MB board reports 4 MB numbers.
+      {
+        unsigned long chipMB = sysChipBytes() / (1024UL * 1024UL);
+        unsigned long mapMB  = sysMapBytes()  / (1024UL * 1024UL);
+
+        if (mapMB == 0 || mapMB >= chipMB) {
+          snprintf(buf, sizeof(buf), "FLASH %luMB  PSRAM %s", chipMB,
+                   (ESP.getPsramSize() > 0) ? "yes" : "no");
+        }
+
+        else {
+          snprintf(buf, sizeof(buf), "FLASH %luM MAP %luM PSRAM %s", chipMB,
+                   mapMB, (ESP.getPsramSize() > 0) ? "y" : "n");
+        }
+      }
       display.drawStr(3, 53, buf);
 
       {
@@ -1304,17 +1513,24 @@ void drawSystemInfo() {
     // ---------------- page 2: flash and RAM ----------------
     case 1:
     {
-      // The sketch lives in the app partition; free sketch space is the rest of
-      // that partition, i.e. what an OTA image could still use. Together they
-      // are the budget the bar is measured against.
-      uint32_t used = ESP.getSketchSize();
-      uint32_t freeSpace = ESP.getFreeSketchSpace();
-      uint32_t total = used + freeSpace;
+      // Everything here was cached by sysInfoInit(): ESP.getSketchSize() walks
+      // the whole image with a verify, and doing that from this 150 ms draw loop
+      // is what used to lock the board up on this page.
+      //
+      // The bar is image against one app slot, which is the number that decides
+      // whether an OTA image fits. "Free sketch space" is deliberately not shown
+      // any more: that call returns the size of the *other* slot, not free space.
+      uint32_t image = sysImageBytes();
+      uint32_t slot  = sysSlotBytes();
 
       int pct = 0;
 
-      if (total > 0) {
-        pct = (int)((uint64_t)used * 100 / total);
+      if (slot > 0 && image > 0) {
+        pct = (int)((uint64_t)image * 100 / slot);
+
+        if (pct > 100) {
+          pct = 100;
+        }
       }
 
       display.drawStr(3, 22, "APP FLASH");
@@ -1325,12 +1541,11 @@ void drawSystemInfo() {
 
       drawProgressBar(3, 25, 122, 10, pct);
 
-      snprintf(buf, sizeof(buf), "USED  %lu / %lu KB",
-               (unsigned long)(used / 1024), (unsigned long)(total / 1024));
+      snprintf(buf, sizeof(buf), "IMAGE %lu KB", (unsigned long)(image / 1024));
       display.drawStr(3, 45, buf);
 
-      snprintf(buf, sizeof(buf), "FREE  %lu KB",
-               (unsigned long)(freeSpace / 1024));
+      snprintf(buf, sizeof(buf), "SLOT  %lu KB %s", (unsigned long)(slot / 1024),
+               sysSlotLabel());
       display.drawStr(3, 54, buf);
 
       snprintf(buf, sizeof(buf), "HEAP  %lu / %lu KB",
@@ -1387,17 +1602,6 @@ void drawSystemInfo() {
   display.sendBuffer();
 }
 
-void drawQrPage() {
-
-  // drawQrCode() renders once and then just keeps the panel as it is;
-  // qrDrawn is cleared by gotoPage() every time the page is entered.
-  if (qrDrawn) {
-    return;
-  }
-
-  drawQrCode();
-}
-
 void drawAbout() {
 
   display.clearBuffer();
@@ -1414,11 +1618,11 @@ void drawAbout() {
 
   display.setFont(u8g2_font_5x7_tf);
 
-  display.drawStr(3, 22, "HACKERLINK");
-  display.drawStr(3, 33, "MODEL: " HW_MODEL);
-  display.drawStr(3, 44, "FIRMWARE: V" FW_VERSION);
-  display.drawStr(3, 55, "BUILD " __DATE__);
-  display.drawStr(3, 63, "OK: QR CODE");
+  display.drawStr(3, 22, "MODEL   " HW_MODEL);
+  display.drawStr(3, 33, "FIRMWARE V" FW_VERSION);
+  display.drawStr(3, 44, "BUILD   " __DATE__);
+  display.drawStr(3, 55, REPO_SLUG);
+  display.drawStr(3, 63, "HOLD OK = OTA");
 
   display.sendBuffer();
 }
@@ -1524,6 +1728,498 @@ void drawPlaceholderPage() {
   display.drawStr(3, 52, "This screen is a stub:");
 
   display.drawStr(3, 62, "BACK TO EXIT");
+
+  display.sendBuffer();
+}
+
+// Wi-Fi list: three rows, strongest first, RSSI on the right so the column can
+// be scanned at a glance. The name is clipped to 14 characters, which is what
+// fits before the dBm figure.
+void drawWifiScanPage() {
+
+  char buf[24];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "WIFI SCAN");
+
+  if (wifiScanRunning()) {
+    display.drawStr(96, 9, "SCAN..");
+  }
+
+  else {
+    snprintf(buf, sizeof(buf), "%d", apCount());
+    display.drawStr(126 - display.getStrWidth(buf), 9, buf);
+  }
+
+  display.drawHLine(0, 12, 128);
+
+  int count = apCount();
+
+  if (count <= 0) {
+
+    display.setFont(u8g2_font_5x7_tf);
+
+    display.drawStr(3, 30, wifiScanFailed() ? "SCAN FAILED" : "NO NETWORKS");
+
+    display.drawStr(3, 44, wifiScanFailed() ? "CHECK WIFI" : "TRY AGAIN");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  if (wifiApIndex >= count) {
+    wifiApIndex = count - 1;
+  }
+
+  if (wifiApTop > wifiApIndex) {
+    wifiApTop = wifiApIndex;
+  }
+
+  if (wifiApTop < wifiApIndex - (MENU_VISIBLE - 1)) {
+    wifiApTop = wifiApIndex - (MENU_VISIBLE - 1);
+  }
+
+  if (wifiApTop > count - MENU_VISIBLE) {
+    wifiApTop = count - MENU_VISIBLE;
+  }
+
+  if (wifiApTop < 0) {
+    wifiApTop = 0;
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  for (int row = 0; row < MENU_VISIBLE; row++) {
+
+    int idx = wifiApTop + row;
+
+    if (idx >= count) {
+      break;
+    }
+
+    const ApRecord* ap = apAt(idx);
+
+    if (ap == nullptr) {
+      break;
+    }
+
+    int y = 24 + row * MENU_ROW_H;
+
+    if (idx == wifiApIndex) {
+
+      display.drawBox(1, y - 8, 126, 12);
+
+      display.setDrawColor(0);
+    }
+
+    snprintf(buf, sizeof(buf), "%.14s", ap->ssid);
+
+    display.drawStr(6, y, buf);
+
+    snprintf(buf, sizeof(buf), "%d", ap->rssi);
+
+    display.drawStr(124 - display.getStrWidth(buf), y, buf);
+
+    display.setDrawColor(1);
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (wifiApTop > 0) {
+    display.drawStr(110, 63, "^");
+  }
+
+  if (wifiApTop + MENU_VISIBLE < count) {
+    display.drawStr(120, 63, "v");
+  }
+
+  display.sendBuffer();
+}
+
+// Detail page: everything the ESP32 exposes for one access point. The BSSID
+// gets its own line because the full format is 17 characters, which is exactly
+// what fits at 6 px per glyph.
+void drawWifiApPage() {
+
+  char buf[40];
+
+  const ApRecord* ap = apAt(wifiApIndex);
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "AP INFO");
+
+  snprintf(buf, sizeof(buf), "%d/%d", wifiApIndex + 1, apCount());
+
+  display.drawStr(126 - display.getStrWidth(buf), 9, buf);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (ap == nullptr) {
+
+    display.drawStr(3, 26, "NO ACCESS POINT");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  snprintf(buf, sizeof(buf), "%.20s", ap->ssid);
+
+  display.drawStr(3, 23, buf);
+
+  snprintf(buf, sizeof(buf), "%02X:%02X:%02X:%02X:%02X:%02X",
+           ap->bssid[0], ap->bssid[1], ap->bssid[2],
+           ap->bssid[3], ap->bssid[4], ap->bssid[5]);
+
+  display.drawStr(3, 33, buf);
+
+  snprintf(buf, sizeof(buf), "CH %d   RSSI %d dBm", ap->channel, ap->rssi);
+
+  display.drawStr(3, 43, buf);
+
+  snprintf(buf, sizeof(buf), "SEC  %s", wifiSecText(ap->security));
+
+  display.drawStr(3, 53, buf);
+
+  display.drawStr(3, 63, "UP/DN  NEXT AP");
+
+  display.sendBuffer();
+}
+
+// Beacon view: three sub-pages over one sniffed frame. The PMF line is the
+// headline — REQUIRED means a forged deauthentication frame is dropped by the
+// access point itself, not just by the client.
+void drawWifiApInfoPage() {
+
+  char buf[48];
+
+  const ApInfo& ap = apInfoData();
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "BEACON");
+
+  snprintf(buf, sizeof(buf), "%d/3", apInfoPage + 1);
+
+  display.drawStr(126 - display.getStrWidth(buf), 9, buf);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (!ap.valid) {
+
+    if (apInfoRunning()) {
+
+      display.drawStr(3, 28, "LISTENING...");
+
+      display.drawStr(3, 42, "WAIT FOR BEACON");
+    }
+
+    else {
+
+      display.drawStr(3, 28, "NO BEACON SEEN");
+
+      display.drawStr(3, 42, "TOO FAR? OK=RETRY");
+    }
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  switch (apInfoPage) {
+
+    // ---------------- security ----------------
+    case 0:
+
+      snprintf(buf, sizeof(buf), "SEC   %s", apSecurityText(ap));
+      display.drawStr(3, 23, buf);
+
+      snprintf(buf, sizeof(buf), "GROUP %s", apCipherText(ap.groupCipher));
+      display.drawStr(3, 33, buf);
+
+      snprintf(buf, sizeof(buf), "PAIR  %s", apCipherText(ap.pairwiseCipher));
+      display.drawStr(3, 43, buf);
+
+      if (ap.akmExtra != 0) {
+        snprintf(buf, sizeof(buf), "AKM   %s/%s", apAkmText(ap.akm),
+                 apAkmText(ap.akmExtra));
+      }
+
+      else {
+        snprintf(buf, sizeof(buf), "AKM   %s", apAkmText(ap.akm));
+      }
+
+      display.drawStr(3, 53, buf);
+
+      snprintf(buf, sizeof(buf), "PMF   %s",
+               ap.mfpr ? "REQUIRED" : (ap.mfpc ? "OPTIONAL" : "OFF"));
+
+      display.drawStr(3, 63, buf);
+
+      break;
+
+    // ---------------- radio ----------------
+    case 1:
+
+      snprintf(buf, sizeof(buf), "CH %d   BW %s", ap.channel,
+               ap.hasHt ? (ap.ht40 ? "20/40" : "20") : "20");
+      display.drawStr(3, 23, buf);
+
+      snprintf(buf, sizeof(buf), "BEACON %u ms",
+               (unsigned)(ap.beaconInterval * 1024UL / 1000UL));
+      display.drawStr(3, 33, buf);
+
+      snprintf(buf, sizeof(buf), "DTIM %u   RSSI %d", ap.dtim, ap.rssi);
+      display.drawStr(3, 43, buf);
+
+      snprintf(buf, sizeof(buf), "RATE  up to %d Mbps", (int)ap.maxRate);
+      display.drawStr(3, 53, buf);
+
+      snprintf(buf, sizeof(buf), "COUNTRY %s", ap.hasCountry ? ap.country : "--");
+      display.drawStr(3, 63, buf);
+
+      break;
+
+    // ---------------- capabilities and vendor elements ----------------
+    default:
+
+      snprintf(buf, sizeof(buf), "ESS %s  PRIV %s",
+               (ap.capability & 0x0001) ? "Y" : "n",
+               (ap.capability & 0x0010) ? "Y" : "n");
+      display.drawStr(3, 23, buf);
+
+      snprintf(buf, sizeof(buf), "SHORT-SLOT %s",
+               (ap.capability & 0x0400) ? "Y" : "n");
+      display.drawStr(3, 33, buf);
+
+      snprintf(buf, sizeof(buf), "VENDOR IE %d", ap.vendorCount);
+      display.drawStr(3, 43, buf);
+
+      // Only two OUIs fit below the counter line; the rest is summarised by
+      // the count above instead of being squeezed in.
+      for (int i = 0; i < ap.vendorCount && i < 2; i++) {
+
+        snprintf(buf, sizeof(buf), "%02X:%02X:%02X",
+                 ap.vendorOui[i][0], ap.vendorOui[i][1], ap.vendorOui[i][2]);
+
+        display.drawStr(3, 53 + i * 10, buf);
+      }
+
+      break;
+  }
+
+  display.sendBuffer();
+}
+
+// Access point switch: this board as a tiny local network. The credentials are
+// generated per board and live in NVS, so this page is also where they are read
+// off when a phone asks for them.
+void drawWifiApModePage() {
+
+  char buf[32];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "ACCESS POINT");
+
+  const char* state = apRunning() ? "ON" : "OFF";
+
+  display.drawStr(126 - display.getStrWidth(state), 9, state);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  snprintf(buf, sizeof(buf), "SSID  %s", apSsid());
+  display.drawStr(3, 23, buf);
+
+  snprintf(buf, sizeof(buf), "PASS  %s", apPassword());
+  display.drawStr(3, 33, buf);
+
+  if (apRunning()) {
+
+    int clients = apClients();
+
+    if (clients > 0) {
+      snprintf(buf, sizeof(buf), "CLIENT %d JOINED", clients);
+    }
+
+    else {
+      // The idle timer only runs while nobody is connected, so the countdown is
+      // the honest answer to "how long have I got before this shuts down".
+      unsigned long left = apIdleSecondsLeft();
+      snprintf(buf, sizeof(buf), "IDLE   OFF IN %lu:%02lu",
+               left / 60UL, left % 60UL);
+    }
+  }
+
+  else {
+    snprintf(buf, sizeof(buf), "AP IS OFF");
+  }
+
+  display.drawStr(3, 43, buf);
+
+  display.drawStr(3, 53, apRunning() ? "OK = STOP   UP = QR"
+                                     : "OK = START");
+
+  display.drawStr(3, 63, "HOLD OK = NEW PASS");
+
+  display.sendBuffer();
+}
+
+// Join QR: "WIFI:T:WPA;S:<ssid>;P:<pass>;;" - iOS and Android cameras both
+// join straight from it, so the random password never has to be typed by hand.
+// The symbol fills the panel, which is the whole reason the string is kept
+// short: 29 modules at 2 px still fit, 33 modules would not.
+void drawWifiApQrPage() {
+
+  if (!apRunning()) {
+
+    // Cleared so that starting the access point again redraws the symbol.
+    qrDrawn = false;
+
+    display.clearBuffer();
+
+    display.setFont(u8g2_font_6x10_tf);
+    display.drawStr(3, 9, "JOIN QR");
+    display.drawHLine(0, 12, 128);
+
+    display.setFont(u8g2_font_5x7_tf);
+    display.drawStr(3, 30, "ACCESS POINT IS OFF");
+    display.drawStr(3, 44, "START IT FIRST");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  if (qrDrawn) {
+    return;
+  }
+
+  qrDrawn = true;
+
+  drawQrPayload(apQrPayload());
+}
+
+// OTA page. The panel is the one display guaranteed to be next to the board
+// while somebody else's laptop is uploading, so it mirrors the uploader: same
+// bar, same percentage, same "do not power off". No credentials are shown here
+// on purpose - the access point is the one from the Access Point page, and this
+// screen is not a place to leave a password lying around.
+void drawOtaPage() {
+
+  char buf[40];
+
+  OtaPhase phase = otaPhase();
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "OTA UPDATE");
+
+  const char* tag = "--";
+
+  switch (phase) {
+
+    case OTA_WAITING:   tag = "WAIT";  break;
+    case OTA_READY:     tag = "READY"; break;
+    case OTA_RECEIVING: tag = "RX";    break;
+    case OTA_DONE:      tag = "DONE";  break;
+    case OTA_FAILED:    tag = "FAIL";  break;
+    default:                            break;
+  }
+
+  display.drawStr(126 - display.getStrWidth(tag), 9, tag);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  // ---------------- aborted ----------------
+  if (phase == OTA_FAILED) {
+
+    display.drawStr(3, 24, "UPDATE FAILED");
+
+    snprintf(buf, sizeof(buf), "%.20s", otaErrorText());
+    display.drawStr(3, 36, buf);
+
+    display.drawStr(3, 50, "NOTHING WAS CHANGED");
+
+    display.drawStr(3, 63, "BACK = EXIT");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  // ---------------- written, reboot pending ----------------
+  if (phase == OTA_DONE) {
+
+    display.drawStr(3, 26, "IMAGE WRITTEN");
+    display.drawStr(3, 38, "REBOOTING...");
+
+    drawProgressBar(3, 48, 122, 8, 100);
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  // ---------------- upload in flight ----------------
+  if (phase == OTA_RECEIVING) {
+
+    int pct = otaPercent();
+
+    drawProgressBar(3, 18, 122, 9, pct);
+
+    snprintf(buf, sizeof(buf), "%d%%   %lu/%lu KB", pct,
+             otaWritten() / 1024UL, otaTotal() / 1024UL);
+    display.drawStr(3, 37, buf);
+
+    display.drawStr(3, 50, "SENDING FIRMWARE");
+
+    display.drawStr(3, 63, "DO NOT POWER OFF");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  // ---------------- waiting for a client, or ready for the upload ----------
+  // 16 characters at 6 px: this is what fits, "192.168.4.1:8080".
+  snprintf(buf, sizeof(buf), "%s:%u", otaIp(), (unsigned)OTA_PORT);
+  display.drawStr(3, 23, buf);
+
+  if (phase == OTA_READY) {
+
+    display.drawStr(3, 35, "CLIENT CONNECTED");
+    display.drawStr(3, 47, "SEND .BIN TO /update");
+    display.drawStr(3, 63, "DO NOT POWER OFF");
+  }
+
+  else {
+
+    display.drawStr(3, 35, "WAITING FOR PC");
+    display.drawStr(3, 47, "JOIN THE AP FIRST");
+    display.drawStr(3, 63, "BACK = CANCEL");
+  }
 
   display.sendBuffer();
 }

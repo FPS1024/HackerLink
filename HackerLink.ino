@@ -35,11 +35,18 @@ void setup() {
   loadBand();          // must run before loadBursts(), legacy records take this band
   loadBursts();
   loadTxSettings();
+  apModeLoad();        // access point credentials, generated on first boot
+  sysInfoInit();       // flash geometry, cached: the image size is not cheap
 
   initRadio();
 }
 
 void loop() {
+
+  wifiScanPoll();
+  apInfoPoll();
+  apModePoll();
+  otaPoll();
 
   pollButtons();
 
@@ -122,9 +129,6 @@ void loop() {
         drawAbout();
         break;
 
-      case QR_PAGE:
-        drawQrPage();
-        break;
 
       case MONITOR_PAGE:
         drawMonitorPage();
@@ -136,6 +140,30 @@ void loop() {
 
       case PLACEHOLDER_PAGE:
         drawPlaceholderPage();
+        break;
+
+      case WIFI_SCAN_PAGE:
+        drawWifiScanPage();
+        break;
+
+      case WIFI_AP_PAGE:
+        drawWifiApPage();
+        break;
+
+      case WIFI_APINFO_PAGE:
+        drawWifiApInfoPage();
+        break;
+
+      case WIFI_APMODE_PAGE:
+        drawWifiApModePage();
+        break;
+
+      case WIFI_APQR_PAGE:
+        drawWifiApQrPage();
+        break;
+
+      case OTA_PAGE:
+        drawOtaPage();
         break;
 
       case PAGE_NONE:
