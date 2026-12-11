@@ -4,7 +4,7 @@ Handheld sub-GHz tool built on an ESP32, a 128x64 SSD1306 OLED and a CC1101
 transceiver. It records OOK waveforms from remote controls (garage doors,
 e-bikes, bells, gates) as one continuous burst and replays them verbatim.
 
-Firmware version: **2.7**
+Firmware version: **2.7.1**
 
 **Before building, install the three dependencies** - see
 [Required libraries](#required-libraries): U8g2 (SSD1306 OLED),

@@ -65,7 +65,7 @@
 // This file holds no mutable state, only constants and the display object.
 // ==========================================================
 
-#define FW_VERSION "2.7"
+#define FW_VERSION "2.7.1"
 
 // System Info is paged; add a page by extending the switch in drawSystemInfo()
 #define SYSINFO_PAGES 4
