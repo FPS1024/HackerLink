@@ -1,0 +1,130 @@
+// ==========================================
+// HACKERLINK HL-32 V1  -  entry point
+// Implementation lives in src/ (radio, ook, storage, ui, util);
+// everything is pulled in through include/app.h
+//
+// Required libraries, install before building:
+//   U8g2                          2.36.19+  (SSD1306 OLED)
+//   SmartRC-CC1101-Driver-Lib     3.0.2+    (CC1101 radio)
+//   ESP32 board support (core)    3.3.12
+// Details and install notes: include/config.h, README.md
+// ==========================================
+#include "include/app.h"
+
+void setup() {
+
+  Serial.begin(115200);
+
+  delay(200);
+
+  Serial.println();
+  Serial.println("=== HACKERLINK " HW_MODEL " / FW " FW_VERSION " ===");
+
+  for (int i = 0; i < 4; i++) {
+    pinMode(buttonPins[i], INPUT_PULLUP);
+  }
+
+  pinMode(CC1101_GDO0, INPUT);
+
+  display.begin();
+  display.setContrast(200);
+
+  drawSplash();
+
+  loadCaptureLog();
+  loadBand();          // must run before loadBursts(), legacy records take this band
+  loadBursts();
+  loadTxSettings();
+
+  initRadio();
+}
+
+void loop() {
+
+  pollButtons();
+
+  if (splashActive) {
+    return;
+  }
+
+  if (radioMode == RMODE_PKT_RX) {
+    pollPackets();
+  }
+
+  else if (radioMode == RMODE_OOK_RX) {
+    scanRawBuffer();
+    updateAutoScan();
+    guardNoise();
+  }
+
+  if (
+    radioOK &&
+    radioMode == RMODE_PKT_RX &&
+    millis() - lastSample >= SAMPLE_INTERVAL
+  ) {
+
+    lastSample = millis();
+
+    updateRadio();
+  }
+
+  if (millis() - lastDraw >= DRAW_INTERVAL) {
+
+    lastDraw = millis();
+
+    switch (currentPage) {
+
+      case MAIN_MENU:
+        drawMenu();
+        break;
+
+      case RADIO_MENU:
+        drawRadioMenu();
+        break;
+
+      case OOK_RX_PAGE:
+        drawOokRxPage();
+        break;
+
+      case OOK_LIST_PAGE:
+        drawOokListPage();
+        break;
+
+      case TX_SET_PAGE:
+        drawTxSettings();
+        break;
+
+      case LABEL_PAGE:
+        drawLabelPage();
+        break;
+
+      case FRAME_DELETE_PAGE:
+        drawFrameDeletePage();
+        break;
+
+      case LISTENING_PAGE:
+        drawListeningPage();
+        break;
+
+      case CAPTURE_LOG_PAGE:
+        drawCaptureLog();
+        break;
+
+      case DELETE_CONFIRM_PAGE:
+        drawDeleteConfirm();
+        break;
+
+      case TRANSMIT_PAGE:
+        drawTransmitPage();
+        break;
+
+      case SYSTEM_INFO:
+        drawSystemInfo();
+        break;
+
+      case ABOUT_PAGE:
+        drawAbout();
+        break;
+    }
+  }
+}

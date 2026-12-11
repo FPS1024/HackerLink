@@ -1,0 +1,1316 @@
+#include "../include/app.h"
+
+// ==========================================
+// UI: OLED drawing, button scanning, page navigation
+// ==========================================
+
+static const char* const mainMenuItems[] = {
+  "Signal Monitor",
+  "System Info",
+  "About"
+};
+
+static const char* const radioMenuItems[] = {
+  "OOK Sniffer",
+  "Saved Frames",
+  "Packet RX",
+  "Packet TX",
+  "TX Settings"
+};
+
+static const int MAIN_MENU_COUNT  = 3;
+static const int RADIO_MENU_COUNT = 5;
+
+// menus show 3 rows at a time and keep the selected row inside the window
+static const int MENU_VISIBLE = 3;
+static const int MENU_ROW_H   = 14;
+
+void drawHexByte(int x, int y, uint8_t value) {
+
+  const char* digits = "0123456789ABCDEF";
+
+  char text[3];
+
+  text[0] = digits[(value >> 4) & 0x0F];
+  text[1] = digits[value & 0x0F];
+  text[2] = '\0';
+
+  display.drawStr(x, y, text);
+}
+
+void drawSplash() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_helvB14_tf);
+
+  const char* title = "HackerLink";
+
+  display.drawStr(
+    (128 - display.getStrWidth(title)) / 2,
+    29,
+    title
+  );
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  const char* subtitle = "Connect to the world!";
+
+  display.drawStr(
+    (128 - display.getStrWidth(subtitle)) / 2,
+    47,
+    subtitle
+  );
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  const char* ver = "V" FW_VERSION;
+
+  display.drawStr(
+    (128 - display.getStrWidth(ver)) / 2,
+    61,
+    ver
+  );
+
+  display.sendBuffer();
+}
+
+void gotoPage(Page page) {
+
+  currentPage = page;
+
+  switch (page) {
+
+    case OOK_RX_PAGE:
+      radioEnterOokRx();
+      break;
+
+    case OOK_LIST_PAGE:
+    case TX_SET_PAGE:
+    case LABEL_PAGE:
+    case FRAME_DELETE_PAGE:
+      rawDisarm();
+      break;
+
+    case LISTENING_PAGE:
+    case TRANSMIT_PAGE:
+      radioEnterPacketRx();
+      break;
+
+    case RADIO_MENU:
+      rawDisarm();
+      break;
+
+    default:
+      break;
+  }
+}
+
+void handleButton(int key) {
+
+  // MAIN MENU
+  if (currentPage == MAIN_MENU) {
+
+    if (key == 0) {
+      mainMenuIndex--;
+
+      if (mainMenuIndex < 0) {
+        mainMenuIndex = MAIN_MENU_COUNT - 1;
+      }
+    }
+
+    else if (key == 1) {
+      mainMenuIndex++;
+
+      if (mainMenuIndex >= MAIN_MENU_COUNT) {
+        mainMenuIndex = 0;
+      }
+    }
+
+    else if (key == 3) {
+
+      if (mainMenuIndex == 0) {
+        gotoPage(RADIO_MENU);
+        radioMenuIndex = 0;
+      }
+
+      else if (mainMenuIndex == 1) {
+        gotoPage(SYSTEM_INFO);
+      }
+
+      else if (mainMenuIndex == 2) {
+        gotoPage(ABOUT_PAGE);
+      }
+    }
+
+    return;
+  }
+
+  // RADIO MENU
+  if (currentPage == RADIO_MENU) {
+
+    if (key == 0) {
+      radioMenuIndex--;
+
+      if (radioMenuIndex < 0) {
+        radioMenuIndex = RADIO_MENU_COUNT - 1;
+      }
+    }
+
+    else if (key == 1) {
+      radioMenuIndex++;
+
+      if (radioMenuIndex >= RADIO_MENU_COUNT) {
+        radioMenuIndex = 0;
+      }
+    }
+
+    else if (key == 2) {
+      gotoPage(MAIN_MENU);
+    }
+
+    else if (key == 3) {
+
+      if (radioMenuIndex == 0) {
+        gotoPage(OOK_RX_PAGE);
+      }
+
+      else if (radioMenuIndex == 1) {
+        gotoPage(OOK_LIST_PAGE);
+      }
+
+      else if (radioMenuIndex == 2) {
+        gotoPage(LISTENING_PAGE);
+      }
+
+      else if (radioMenuIndex == 3) {
+        gotoPage(TRANSMIT_PAGE);
+      }
+
+      else {
+        txSetIndex = 0;
+        gotoPage(TX_SET_PAGE);
+      }
+    }
+
+    return;
+  }
+
+  // OOK SNIFFER
+  if (currentPage == OOK_RX_PAGE) {
+
+    if (key == 2) {
+      rawDisarm();
+      gotoPage(RADIO_MENU);
+    }
+
+    else if (key == 3) {
+
+      frameCount = 0;
+      selectedFrame = 0;
+      totalRawFrames = 0;
+
+      saveBursts();
+
+      Serial.println("[OOK] frames cleared");
+    }
+
+    return;
+  }
+
+  // FRAME LIST
+  if (currentPage == OOK_LIST_PAGE) {
+
+    if (frameCount > 0) {
+
+      if (key == 0) {
+
+        selectedFrame--;
+
+        if (selectedFrame < 0) {
+          selectedFrame = frameCount - 1;
+        }
+      }
+
+      else if (key == 1) {
+
+        selectedFrame++;
+
+        if (selectedFrame >= frameCount) {
+          selectedFrame = 0;
+        }
+      }
+    }
+
+    if (key == 3) {
+      replayFrame(selectedFrame);
+    }
+
+    else if (key == 2) {
+      gotoPage(RADIO_MENU);
+    }
+
+    return;
+  }
+
+  // FRAME DELETE
+  if (currentPage == FRAME_DELETE_PAGE) {
+
+    if (key == 3) {
+
+      deleteFrame(selectedFrame);
+
+      gotoPage(OOK_LIST_PAGE);
+    }
+
+    else if (key == 2) {
+
+      gotoPage(OOK_LIST_PAGE);
+    }
+
+    return;
+  }
+
+  // LABEL
+  if (currentPage == LABEL_PAGE) {
+
+    if (key == 3 && selectedFrame >= 0 && selectedFrame < frameCount) {
+
+      uint8_t v = frames[selectedFrame].label + 1;
+
+      if (v >= LABEL_COUNT) {
+        v = 0;
+      }
+
+      frames[selectedFrame].label = v;
+    }
+
+    else if (key == 2) {
+
+      saveBursts();
+      gotoPage(OOK_LIST_PAGE);
+    }
+
+    return;
+  }
+
+  // TX SETTINGS
+  if (currentPage == TX_SET_PAGE) {
+
+    if (key == 0) {
+
+      txSetIndex--;
+
+      if (txSetIndex < 0) {
+        txSetIndex = 3;
+      }
+    }
+
+    else if (key == 1) {
+
+      txSetIndex++;
+
+      if (txSetIndex > 3) {
+        txSetIndex = 0;
+      }
+    }
+
+    else if (key == 2) {
+
+      saveTxSettings();
+      gotoPage(RADIO_MENU);
+    }
+
+    else if (key == 3) {
+
+      if (txSetIndex == 0) {
+
+        replayTimes++;
+
+        if (replayTimes > 10) {
+          replayTimes = 1;
+        }
+
+      } else if (txSetIndex == 1) {
+
+        replayGapMs += 5;
+
+        if (replayGapMs > 60) {
+          replayGapMs = 5;
+        }
+
+      } else if (txSetIndex == 2) {
+
+        bandIndex++;
+
+        if (bandIndex >= BAND_COUNT) {
+          bandIndex = 0;
+        }
+
+        applyBand();
+      }
+
+      else {
+
+        autoScan = !autoScan;
+      }
+
+      saveTxSettings();
+    }
+
+    return;
+  }
+
+  // LISTENING PAGE
+  if (currentPage == LISTENING_PAGE) {
+
+    if (key == 2) {
+      gotoPage(RADIO_MENU);
+    }
+
+    else if (key == 3) {
+      selectedCapture = 0;
+      gotoPage(CAPTURE_LOG_PAGE);
+    }
+
+    return;
+  }
+
+  // CAPTURE LOG
+  if (currentPage == CAPTURE_LOG_PAGE) {
+
+    if (key == 0 && captureCount > 0) {
+
+      selectedCapture--;
+
+      if (selectedCapture < 0) {
+        selectedCapture = captureCount - 1;
+      }
+    }
+
+    else if (key == 1 && captureCount > 0) {
+
+      selectedCapture++;
+
+      if (selectedCapture >= captureCount) {
+        selectedCapture = 0;
+      }
+    }
+
+    else if (key == 2) {
+      gotoPage(LISTENING_PAGE);
+    }
+
+    return;
+  }
+
+  // DELETE CONFIRMATION
+  if (currentPage == DELETE_CONFIRM_PAGE) {
+
+    if (key == 2) {
+      currentPage = CAPTURE_LOG_PAGE;
+    }
+
+    else if (key == 3) {
+      deleteSelectedCapture();
+    }
+
+    return;
+  }
+
+  // TRANSMIT
+  if (currentPage == TRANSMIT_PAGE) {
+
+    if (key == 2) {
+      gotoPage(RADIO_MENU);
+    }
+
+    else if (key == 3) {
+      transmitTestPacket();
+    }
+
+    return;
+  }
+
+  // OTHER PAGES
+  if (key == 2) {
+    gotoPage(MAIN_MENU);
+  }
+}
+
+void pollButtons() {
+
+  for (int i = 0; i < 4; i++) {
+
+    bool reading = digitalRead(buttonPins[i]);
+
+    if (reading != lastButtonReading[i]) {
+      lastDebounce[i] = millis();
+    }
+
+    if (millis() - lastDebounce[i] > DEBOUNCE_MS) {
+
+      if (reading != buttonState[i]) {
+
+        buttonState[i] = reading;
+
+        if (buttonState[i] == LOW) {
+
+          if (splashActive) {
+
+            splashActive = false;
+            currentPage = MAIN_MENU;
+          }
+
+          else if (i == 3 && (currentPage == CAPTURE_LOG_PAGE ||
+                              currentPage == OOK_LIST_PAGE)) {
+
+            okPressStarted = millis();
+            okLongPressHandled = false;
+          }
+
+          else if (i == 2 && currentPage == OOK_LIST_PAGE && frameCount > 0) {
+
+            backPressStarted = millis();
+            backLongPressHandled = false;
+          }
+
+          else {
+
+            handleButton(i);
+          }
+        }
+
+        else if (i == 3) {
+
+          if (okPressStarted > 0 && !okLongPressHandled) {
+
+            if (currentPage == OOK_LIST_PAGE && frameCount > 0) {
+              handleButton(3);          // short press = replay
+            }
+          }
+
+          okPressStarted = 0;
+        }
+
+        else if (i == 2) {
+
+          if (backPressStarted > 0 && !backLongPressHandled) {
+            handleButton(2);
+          }
+
+          backPressStarted = 0;
+        }
+      }
+    }
+
+    lastButtonReading[i] = reading;
+  }
+
+  if (
+    !splashActive &&
+    currentPage == CAPTURE_LOG_PAGE &&
+    buttonState[3] == LOW &&
+    okPressStarted > 0 &&
+    !okLongPressHandled &&
+    millis() - okPressStarted >= LONG_PRESS_MS
+  ) {
+
+    okLongPressHandled = true;
+
+    if (captureCount > 0) {
+      currentPage = DELETE_CONFIRM_PAGE;
+    }
+  }
+
+  // long press OK on the list page = delete this record
+  if (
+    !splashActive &&
+    currentPage == OOK_LIST_PAGE &&
+    buttonState[3] == LOW &&
+    okPressStarted > 0 &&
+    !okLongPressHandled &&
+    millis() - okPressStarted >= LONG_PRESS_MS
+  ) {
+
+    okLongPressHandled = true;
+
+    if (frameCount > 0) {
+      gotoPage(FRAME_DELETE_PAGE);
+    }
+  }
+
+  // long press BACK on the list page = rename this record
+  if (
+    !splashActive &&
+    currentPage == OOK_LIST_PAGE &&
+    buttonState[2] == LOW &&
+    backPressStarted > 0 &&
+    !backLongPressHandled &&
+    millis() - backPressStarted >= LONG_PRESS_MS
+  ) {
+
+    backLongPressHandled = true;
+
+    gotoPage(LABEL_PAGE);
+  }
+}
+
+// Original look (5x7 font, 10 px spacing) is kept, only a 3-row window is added:
+// the selection stays visible; ^ / v on the right hint at more content
+void drawScrollingMenu(
+  const char* title,
+  const char* const* items,
+  int count,
+  int selected,
+  int& top
+) {
+
+  if (top > selected) {
+    top = selected;
+  }
+
+  if (top < selected - (MENU_VISIBLE - 1)) {
+    top = selected - (MENU_VISIBLE - 1);
+  }
+
+  if (top > count - MENU_VISIBLE) {
+    top = count - MENU_VISIBLE;
+  }
+
+  if (top < 0) {
+    top = 0;
+  }
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 10, title);
+
+  display.drawHLine(0, 13, 128);
+
+  // Same as the main menu: 6x10 font, 14 px rows, full-width selection box, 3-row window
+  display.setFont(u8g2_font_6x10_tf);
+
+  for (int row = 0; row < MENU_VISIBLE; row++) {
+
+    int idx = top + row;
+
+    if (idx >= count) {
+      break;
+    }
+
+    int y = 24 + row * MENU_ROW_H;
+
+    if (idx == selected) {
+
+      display.drawBox(1, y - 9, 126, 12);
+
+      display.setDrawColor(0);
+    }
+
+    display.drawStr(6, y, items[idx]);
+
+    display.setDrawColor(1);
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (top > 0) {
+    display.drawStr(110, 63, "^");
+  }
+
+  if (top + MENU_VISIBLE < count) {
+    display.drawStr(120, 63, "v");
+  }
+
+  display.sendBuffer();
+}
+
+void drawMenu() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(2, 10, "HACKERLINK");
+  display.drawStr(92, 10, "HL-32");
+
+  display.drawHLine(0, 13, 128);
+
+  for (int i = 0; i < MAIN_MENU_COUNT; i++) {
+
+    int y = 27 + i * 15;
+
+    if (i == mainMenuIndex) {
+
+      display.drawBox(1, y - 10, 126, 13);
+
+      display.setDrawColor(0);
+    }
+
+    display.drawStr(6, y, mainMenuItems[i]);
+
+    display.setDrawColor(1);
+  }
+
+  display.sendBuffer();
+}
+
+void drawRadioMenu() {
+
+  drawScrollingMenu(
+    "SIGNAL MONITOR",
+    radioMenuItems,
+    RADIO_MENU_COUNT,
+    radioMenuIndex,
+    radioMenuTop
+  );
+}
+
+void drawOokRxPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "OOK SNIFFER");
+
+  const char* stateTag = "STOP";
+
+  if (rawArmed) {
+
+    if (millis() - lastNoiseMs < 2000) {
+      stateTag = "NOIS";
+    } else if (!autoScan) {
+      stateTag = "ARMED";
+    } else if (millis() < bandLockUntil) {
+      stateTag = "HOLD";
+    } else {
+      stateTag = "SCAN";
+    }
+  }
+
+  display.drawStr(92, 9, stateTag);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  // RSSI is the key to telling a real signal from noise on 315:
+  // if it stays above -50 dBm with no button pressed, another carrier owns the band
+  if (radioOK) {
+    lastRssi = ELECHOUSE_cc1101.getRssi();
+  }
+
+  display.setCursor(3, 23);
+  display.print("EDGES ");
+  display.print(ringEdges);
+
+  display.setCursor(66, 23);
+  display.print("RSSI ");
+  display.print(lastRssi);
+
+  display.setCursor(3, 33);
+  display.print("FRM ");
+  display.print(frameCount);
+  display.print("/");
+  display.print(MAX_FRAMES);
+
+  display.setCursor(52, 33);
+  display.print("ARM ");
+  display.print(armCount);
+
+  display.setCursor(3, 43);
+  display.print("LAST ");
+
+  if (frameCount > 0) {
+
+    const RawFrame& f = frames[selectedFrame];
+
+    display.print(f.count);
+    display.print("e x");
+    display.print(f.repeats);
+
+    display.setCursor(86, 43);
+    display.print("ID ");
+    display.print(selectedFrame + 1);
+  } else {
+    display.print("--");
+  }
+
+  display.setCursor(3, 53);
+  display.print("CODE ");
+
+  if (frameCount > 0) {
+
+    uint32_t code;
+    int bits;
+
+    if (decodeFrameGuess(frames[selectedFrame], code, bits)) {
+
+      drawHexByte(34, 53, (uint8_t)(code >> 16));
+      drawHexByte(44, 53, (uint8_t)(code >> 8));
+      drawHexByte(54, 53, (uint8_t)code);
+
+      display.setCursor(66, 53);
+      display.print(bits);
+      display.print("b");
+    } else {
+      display.print("n/a");
+    }
+  } else {
+    display.print("--");
+  }
+
+  display.drawStr(3, 63, bandNames[bandIndex]);
+  display.drawStr(40, 63, "OK:CLR");
+
+  display.sendBuffer();
+}
+
+void drawTxSettings() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 10, "TX SETTINGS");
+
+  display.drawHLine(0, 13, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  for (int i = 0; i < 4; i++) {
+
+    int y = 21 + i * 10;
+
+    if (i == txSetIndex) {
+
+      display.drawBox(1, y - 7, 126, 10);
+
+      display.setDrawColor(0);
+    }
+
+    display.setCursor(6, y);
+
+    if (i == 0) {
+      display.print("REPEAT");
+    } else if (i == 1) {
+      display.print("GAP");
+    } else if (i == 2) {
+      display.print("BAND MHz");
+    } else {
+      display.print("AUTO SCAN");
+    }
+
+    display.setCursor(64, y);
+
+    if (i == 0) {
+      display.print(replayTimes);
+      display.print(" x");
+    } else if (i == 1) {
+      display.print(replayGapMs);
+      display.print(" ms");
+    } else if (i == 2) {
+      display.print(bandNames[bandIndex]);
+    } else {
+      display.print(autoScan ? "ON" : "OFF");
+    }
+
+    display.setDrawColor(1);
+  }
+
+  display.drawStr(3, 63, "OK:CHG  BACK:SAVE");
+
+  display.sendBuffer();
+}
+
+void drawLabelPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 10, "SET LABEL");
+
+  display.setCursor(96, 10);
+  display.print("#");
+  display.print(selectedFrame + 1);
+
+  display.drawHLine(0, 13, 128);
+
+  if (selectedFrame >= 0 && selectedFrame < frameCount) {
+
+    display.setFont(u8g2_font_helvB12_tf);
+
+    const char* name = labelNames[frames[selectedFrame].label];
+
+    display.drawStr(
+      (128 - display.getStrWidth(name)) / 2,
+      40,
+      name
+    );
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  display.drawStr(3, 54, "OK:NEXT");
+  display.drawStr(3, 62, "BACK:SAVE");
+
+  display.sendBuffer();
+}
+
+void drawFrameDeletePage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 10, "DELETE FRAME?");
+
+  display.drawHLine(0, 13, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (selectedFrame >= 0 && selectedFrame < frameCount) {
+
+    const RawFrame& f = frames[selectedFrame];
+
+    display.setCursor(3, 26);
+    display.print("#");
+    display.print(selectedFrame + 1);
+    display.print("  ");
+
+    if (f.label > 0) {
+      display.print(labelNames[f.label]);
+    } else {
+      uint32_t code;
+      int bits;
+
+      if (decodeFrameGuess(f, code, bits)) {
+        display.print("code ");
+        display.print(code, HEX);
+      } else {
+        display.print("RAW");
+      }
+    }
+
+    display.setCursor(3, 37);
+    display.print(bandNames[f.band]);
+    display.print("MHz  ");
+    display.print(f.count);
+    display.print("e  x");
+    display.print(f.repeats);
+
+    display.drawStr(3, 50, "THIS CANNOT BE UNDONE");
+  }
+
+  display.drawStr(3, 61, "OK:DEL   BACK:NO");
+
+  display.sendBuffer();
+}
+
+void drawOokListPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "SAVED FRAMES");
+
+  display.setCursor(94, 9);
+  display.print(frameCount);
+  display.print("/");
+  display.print(MAX_FRAMES);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (frameCount == 0) {
+
+    display.drawStr(3, 30, "NO FRAMES RECORDED");
+    display.drawStr(3, 42, "USE OOK SNIFFER");
+    display.drawStr(3, 60, "BACK: RETURN");
+
+  } else {
+
+    for (int row = 0; row < 5; row++) {
+
+      int index = row;
+
+      if (frameCount > 5) {
+
+        int first = selectedFrame - 2;
+
+        if (first < 0) first = 0;
+        if (first > frameCount - 5) first = frameCount - 5;
+
+        index = first + row;
+      }
+
+      if (index >= frameCount) {
+        break;
+      }
+
+      int y = 21 + row * 10;
+
+      if (index == selectedFrame) {
+
+        display.drawBox(1, y - 7, 126, 10);
+
+        display.setDrawColor(0);
+      }
+
+      display.setCursor(4, y);
+      display.print(index + 1);
+
+      if (frames[index].label > 0) {
+
+        display.drawStr(13, y, labelNames[frames[index].label]);
+
+      } else {
+
+        uint32_t code;
+        int bits;
+
+        if (decodeFrameGuess(frames[index], code, bits)) {
+
+          drawHexByte(13, y, (uint8_t)(code >> 16));
+          drawHexByte(23, y, (uint8_t)(code >> 8));
+          drawHexByte(33, y, (uint8_t)code);
+
+        } else {
+
+          display.drawStr(13, y, "RAW");
+        }
+      }
+
+      display.setCursor(62, y);
+      display.print(frames[index].count);
+      display.print("e");
+
+      display.setCursor(96, y);
+      display.print("x");
+      display.print(frames[index].repeats);
+
+      display.setDrawColor(1);
+    }
+
+  }
+
+  display.sendBuffer();
+}
+
+void drawListeningPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "HACKERLINK");
+
+  display.drawStr(
+    94, 9,
+    (radioOK && currentMARC == 0x0D) ? "RX" : "WAIT"
+  );
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_helvB12_tf);
+
+  display.drawStr(3, 26, "LISTENING...");
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  display.setCursor(3, 36);
+  display.print(bandFreq(), 2);
+  display.print("MHz FSK");
+
+  display.setCursor(3, 45);
+  display.print("RSSI: ");
+  display.print(currentRSSI);
+  display.print(" dBm");
+
+  display.setCursor(3, 54);
+  display.print("PKT: ");
+  display.print(packetsReceived);
+
+  display.setCursor(64, 54);
+  display.print("SAVED: ");
+  display.print(captureCount);
+
+  display.setCursor(3, 63);
+  display.print("LAST: ");
+
+  if (lastPacketLength > 0) {
+
+    for (int i = 0; i < 3; i++) {
+      drawHexByte(26 + i * 10, 63, lastPacketData[i]);
+    }
+
+    display.setCursor(58, 63);
+    display.print(lastPacketLength);
+    display.print("B ");
+    display.print(lastPacketRSSI);
+
+  } else {
+
+    display.print("NO PACKET YET");
+  }
+
+  display.sendBuffer();
+}
+
+void drawCaptureLog() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "SAVED SIGNALS");
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (captureCount == 0) {
+
+    display.drawStr(3, 32, "NO SAVED RECORDS");
+
+    display.drawStr(3, 59, "BACK TO LISTENING");
+
+  }
+
+  else {
+
+    int first = selectedCapture - 1;
+
+    if (first < 0) {
+      first = 0;
+    }
+
+    if (first > captureCount - 4) {
+      first = max(0, captureCount - 4);
+    }
+
+    for (int row = 0; row < 4; row++) {
+
+      int index = first + row;
+
+      if (index >= captureCount) {
+        break;
+      }
+
+      CaptureEvent event = captureLog[index];
+
+      int y = 21 + row * 10;
+
+      if (index == selectedCapture) {
+
+        display.drawBox(1, y - 7, 126, 9);
+
+        display.setDrawColor(0);
+      }
+
+      display.setCursor(3, y);
+
+      display.print("#");
+      display.print(event.sequence);
+
+      display.setCursor(34, y);
+
+      display.print(
+        event.type == EVENT_PACKET ? "PKT" : "ENR"
+      );
+
+      display.setCursor(56, y);
+
+      display.print(event.rssi);
+
+      if (event.type == EVENT_PACKET) {
+
+        int bytes = event.length > 3 ? 3 : event.length;
+
+        for (int i = 0; i < bytes; i++) {
+          drawHexByte(84 + i * 10, y, event.data[i]);
+        }
+      }
+
+      display.setDrawColor(1);
+    }
+  }
+
+  display.sendBuffer();
+}
+
+void drawDeleteConfirm() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 10, "DELETE RECORD?");
+
+  display.drawHLine(0, 13, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (captureCount > 0) {
+
+    display.setCursor(3, 26);
+
+    display.print("SIGNAL #");
+    display.print(captureLog[selectedCapture].sequence);
+
+    display.setCursor(3, 37);
+
+    display.print(
+      captureLog[selectedCapture].type == EVENT_PACKET
+        ? "PKT "
+        : "ENR "
+    );
+
+    display.print("RSSI: ");
+    display.print(captureLog[selectedCapture].rssi);
+
+    if (captureLog[selectedCapture].type == EVENT_PACKET) {
+
+      int bytes = captureLog[selectedCapture].length;
+
+      if (bytes > PAYLOAD_KEEP) {
+        bytes = PAYLOAD_KEEP;
+      }
+
+      for (int i = 0; i < bytes; i++) {
+        drawHexByte(3 + i * 10, 48, captureLog[selectedCapture].data[i]);
+      }
+    }
+  }
+
+  display.drawStr(3, 58, "OK:CONFIRM  BACK:CANCEL");
+
+  display.sendBuffer();
+}
+
+void drawTransmitPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "PACKET TX");
+
+  display.drawStr(
+    102, 9,
+    radioOK ? "TX" : "ERR"
+  );
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  display.setCursor(3, 24);
+  display.print(bandFreq(), 2);
+  display.print("MHz 2-FSK ");
+  display.print(RADIO_TX_POWER);
+  display.print("dBm");
+
+  display.setCursor(3, 34);
+  display.print("SYNC D391  CRC ON  ");
+  display.print(RADIO_DRATE, 1);
+  display.print("k");
+
+  display.drawStr(3, 44, "OK: SEND TEST PACKET");
+
+  display.setCursor(3, 53);
+  display.print("TX COUNT: ");
+  display.print(txCount);
+
+  display.setCursor(3, 63);
+  display.print("LAST: ");
+
+  if (lastTxLength > 0) {
+
+    for (int i = 0; i < 3; i++) {
+      drawHexByte(26 + i * 10, 63, lastTxBytes[i]);
+    }
+
+    display.setCursor(58, 63);
+    display.print(lastTxLength);
+    display.print("B");
+
+  } else {
+
+    display.print("--");
+  }
+
+  display.sendBuffer();
+}
+
+const char* modeText() {
+
+  switch (radioMode) {
+
+    case RMODE_PKT_RX: return "PKT RX";
+    case RMODE_OOK_RX: return "OOK RX";
+    case RMODE_OOK_TX: return "OOK TX";
+    default: return "IDLE";
+  }
+}
+
+void drawSystemInfo() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(2, 10, "SYSTEM INFORMATION");
+
+  display.drawHLine(0, 13, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  display.drawStr(3, 24, "DEVICE: " HW_MODEL);
+  display.drawStr(3, 34, "MCU: ESP32");
+  display.drawStr(3, 44, "RADIO: CC1101");
+
+  display.setCursor(3, 54);
+  display.print("CHIP: ");
+  display.print(radioOK ? "OK" : "ERROR");
+
+  display.setCursor(60, 54);
+  display.print("MODE: ");
+  display.print(modeText());
+
+  display.setCursor(3, 63);
+  display.print("PKT: ");
+  display.print(packetsReceived);
+  display.print("  FRM: ");
+  display.print(frameCount);
+
+  display.sendBuffer();
+}
+
+void drawAbout() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(2, 10, "ABOUT HACKERLINK");
+
+  display.drawHLine(0, 13, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  display.drawStr(3, 22, "HACKERLINK");
+  display.drawStr(3, 33, "MODEL: " HW_MODEL);
+  display.drawStr(3, 44, "FIRMWARE: V" FW_VERSION);
+  display.drawStr(3, 55, "BUILD " __DATE__);
+  display.drawStr(3, 63, __TIME__);
+
+  display.sendBuffer();
+}
