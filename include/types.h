@@ -42,8 +42,8 @@ enum RadioMode {
 };
 
 enum Page {
-  MAIN_MENU,
-  RADIO_MENU,
+  MENU_PAGE,          // any menu level; which one is in currentMenu
+  PAGE_NONE,          // entry that only opens a submenu
   OOK_RX_PAGE,
   OOK_LIST_PAGE,
   TX_SET_PAGE,
@@ -55,7 +55,10 @@ enum Page {
   TRANSMIT_PAGE,
   SYSTEM_INFO,
   ABOUT_PAGE,
-  QR_PAGE
+  QR_PAGE,
+  MONITOR_PAGE,
+  DEVICE_MANAGER_PAGE,
+  PLACEHOLDER_PAGE
 };
 
 #endif

@@ -245,6 +245,12 @@ void scanRawBuffer() {
   // wander off while the user is still pressing (also avoids records at different bands)
   bandLockUntil = millis() + BAND_LOCK_MS;
 
+  // Monitor-only entry (Sub-GHz > Signal Monitor): the burst is real, the band
+  // is locked, but it never lands in a record slot.
+  if (!captureEnabled) {
+    return;
+  }
+
   int match = -1;
 
   for (int i = 0; i < frameCount; i++) {
@@ -528,7 +534,10 @@ void updateAutoScan() {
     return;
   }
 
-  if (currentPage != OOK_RX_PAGE || radioMode != RMODE_OOK_RX) {
+  // Both live screens hop; the standalone Signal Monitor page counts edges too
+  bool live = (currentPage == OOK_RX_PAGE || currentPage == MONITOR_PAGE);
+
+  if (!live || radioMode != RMODE_OOK_RX) {
     return;
   }
 

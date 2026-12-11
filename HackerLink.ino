@@ -74,12 +74,8 @@ void loop() {
 
     switch (currentPage) {
 
-      case MAIN_MENU:
+      case MENU_PAGE:
         drawMenu();
-        break;
-
-      case RADIO_MENU:
-        drawRadioMenu();
         break;
 
       case OOK_RX_PAGE:
@@ -128,6 +124,18 @@ void loop() {
 
       case QR_PAGE:
         drawQrPage();
+        break;
+
+      case MONITOR_PAGE:
+        drawMonitorPage();
+        break;
+
+      case DEVICE_MANAGER_PAGE:
+        drawDeviceManagerPage();
+        break;
+
+      case PLACEHOLDER_PAGE:
+        drawPlaceholderPage();
         break;
     }
   }

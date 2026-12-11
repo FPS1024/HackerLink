@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include "types.h"
+#include "menu.h"
 
 // Button scanning; debouncing and long press are handled inside
 void pollButtons();
@@ -14,10 +15,10 @@ void gotoPage(Page page);
 // Drawing
 void drawSplash();
 void drawHexByte(int x, int y, uint8_t value);
-void drawScrollingMenu(const char* title, const char* const* items,
-                       int count, int selected, int& top);
+void drawScrollingMenu(const char* title, const char* badge,
+                       const MenuEntry* entries, int count,
+                       int selected, int& top);
 void drawMenu();
-void drawRadioMenu();
 void drawOokRxPage();
 void drawTxSettings();
 void drawLabelPage();
@@ -29,6 +30,9 @@ void drawDeleteConfirm();
 void drawTransmitPage();
 void drawSystemInfo();
 void drawAbout();
+void drawMonitorPage();
+void drawDeviceManagerPage();
+void drawPlaceholderPage();
 void drawQrPage();
 
 const char* modeText();

@@ -4,7 +4,7 @@ Handheld sub-GHz tool built on an ESP32, a 128x64 SSD1306 OLED and a CC1101
 transceiver. It records OOK waveforms from remote controls (garage doors,
 e-bikes, bells, gates) as one continuous burst and replays them verbatim.
 
-Firmware version: **2.6**
+Firmware version: **2.7**
 
 **Before building, install the three dependencies** - see
 [Required libraries](#required-libraries): U8g2 (SSD1306 OLED),
@@ -103,12 +103,47 @@ whole problem.
   table for the new URL (29 modules, ECC L) and update `REPO_URL` in
   `include/config.h` as documentation.
 
+## Menu tree
+
+The main menu is a launcher, not a feature list: wireless technologies sit one
+level down, so adding GPS, IR or UWB later does not touch the top level.
+
+```
+HACKERLINK
+|-- Wireless ----------- SUB-GHZ ------ Signal Monitor   (live, never stores)
+|   |                   |              Signal Capture   (stores bursts)
+|   |                   |              Saved Signals    (replay / rename / delete)
+|   |                   |              Transmit
+|   |                   |              Packet RX
+|   |                   |              TX Settings
+|   |-- Bluetooth ------ BLE Scanner / Classic Scanner / Device Explorer /
+|   |                    Beacon Lab / Signal Monitor     (stubs)
+|   |-- Wi-Fi ---------- Network Scanner / Access Point Info /
+|   |                    Channel Monitor / Wi-Fi Analyzer (stubs)
+|   `-- NFC / RFID ----- Tag Scanner / Tag Information /
+|                        Tag Emulator / Saved Tags        (stubs)
+|-- Signal Monitor ----- cross-module live view (RSSI, edges, frames, packets)
+|-- Device Manager ----- per-radio counters for everything found or saved
+|-- System Info
+`-- About -------------- OK opens the repository QR code
+```
+
+Nothing in the menu is labelled "Back": the BACK key walks up the tree via
+`menuParent()`, and it does nothing on the main menu. Every level shows three
+rows at a time in the same 6x10 font and scrolls with UP / DOWN.
+
+`src/menu.cpp` holds only the main and Wireless tables plus the navigation
+helpers; each radio owns its own table in `include/mod_*.h` / `src/mod_*.cpp`.
+Entries that are not implemented yet point at one shared placeholder screen,
+which reads its title straight from the table, so a new stub costs one line.
+
 ## Controls
 
 | Page | UP / DOWN | OK | BACK |
 |---|---|---|---|
-| Menu | move | enter | back |
-| OOK Sniffer | - | - | back |
+| Menu | move | enter | back (up one level) |
+| Signal Monitor / Capture | - | clear history | back |
+| Placeholder (stub) | - | - | back |
 | Saved Frames | select | short: replay, long: delete | short: back, long: rename |
 | TX Settings | move | change value | back |
 | About | - | show repo QR code | back (from the QR: back to About) |

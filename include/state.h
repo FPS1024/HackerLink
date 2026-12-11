@@ -79,14 +79,20 @@ inline uint32_t packetsReceived = 0;
 
 // ---- Radio mode and page ----
 inline RadioMode radioMode = RMODE_OFF;
-inline Page      currentPage = MAIN_MENU;
+inline Page      currentPage = MENU_PAGE;
 inline bool      splashActive = true;
 inline bool      qrDrawn = false;        // QR bitmap already built for this visit
 
-// ---- Menu ----
-inline int mainMenuIndex = 0;
-inline int radioMenuIndex = 0;
-inline int radioMenuTop = 0;   // first visible row of the 3-row window
+// ---- Menu (menu.cpp) ----
+inline MenuId currentMenu = MENU_MAIN;
+inline int    menuIndex = 0;
+inline int    menuTop = 0;              // first visible row of the 3-row window
+inline const char* placeholderLabel = "";
+inline int    menuSavedIndex[MENU_COUNT] = {0};  // per-level cursor memory
+inline int    menuSavedTop[MENU_COUNT]   = {0};  // title of the stub screen
+
+// ---- Module behaviour switches ----
+inline bool captureEnabled = true;   // false while the monitor-only entry is open
 
 // ---- Buttons ----
 inline bool buttonState[4] = {

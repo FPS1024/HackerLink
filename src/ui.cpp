@@ -4,23 +4,6 @@
 // UI: OLED drawing, button scanning, page navigation
 // ==========================================
 
-static const char* const mainMenuItems[] = {
-  "Signal Monitor",
-  "System Info",
-  "About"
-};
-
-static const char* const radioMenuItems[] = {
-  "OOK Sniffer",
-  "Saved Frames",
-  "Packet RX",
-  "Packet TX",
-  "TX Settings"
-};
-
-static const int MAIN_MENU_COUNT  = 3;
-static const int RADIO_MENU_COUNT = 5;
-
 // menus show 3 rows at a time and keep the selected row inside the window
 static const int MENU_VISIBLE = 3;
 static const int MENU_ROW_H   = 14;
@@ -99,8 +82,16 @@ void gotoPage(Page page) {
       radioEnterPacketRx();
       break;
 
-    case RADIO_MENU:
+    case MENU_PAGE:
+      // Leaving a live screen always restores the default: store what you hear
+      captureEnabled = true;
       rawDisarm();
+      break;
+
+    case MONITOR_PAGE:
+      // Cross-module live view: listen, never store
+      captureEnabled = false;
+      radioEnterOokRx();
       break;
 
     default:
@@ -110,89 +101,27 @@ void gotoPage(Page page) {
 
 void handleButton(int key) {
 
-  // MAIN MENU
-  if (currentPage == MAIN_MENU) {
+  // MENUS (every level)
+  if (currentPage == MENU_PAGE) {
 
     if (key == 0) {
-      mainMenuIndex--;
-
-      if (mainMenuIndex < 0) {
-        mainMenuIndex = MAIN_MENU_COUNT - 1;
-      }
+      menuMove(-1);
     }
 
     else if (key == 1) {
-      mainMenuIndex++;
-
-      if (mainMenuIndex >= MAIN_MENU_COUNT) {
-        mainMenuIndex = 0;
-      }
-    }
-
-    else if (key == 3) {
-
-      if (mainMenuIndex == 0) {
-        gotoPage(RADIO_MENU);
-        radioMenuIndex = 0;
-      }
-
-      else if (mainMenuIndex == 1) {
-        gotoPage(SYSTEM_INFO);
-      }
-
-      else if (mainMenuIndex == 2) {
-        gotoPage(ABOUT_PAGE);
-      }
-    }
-
-    return;
-  }
-
-  // RADIO MENU
-  if (currentPage == RADIO_MENU) {
-
-    if (key == 0) {
-      radioMenuIndex--;
-
-      if (radioMenuIndex < 0) {
-        radioMenuIndex = RADIO_MENU_COUNT - 1;
-      }
-    }
-
-    else if (key == 1) {
-      radioMenuIndex++;
-
-      if (radioMenuIndex >= RADIO_MENU_COUNT) {
-        radioMenuIndex = 0;
-      }
+      menuMove(1);
     }
 
     else if (key == 2) {
-      gotoPage(MAIN_MENU);
+      MenuId parent = menuParent(currentMenu);
+
+      if (parent != MENU_COUNT) {
+        menuOpen(parent);
+      }
     }
 
     else if (key == 3) {
-
-      if (radioMenuIndex == 0) {
-        gotoPage(OOK_RX_PAGE);
-      }
-
-      else if (radioMenuIndex == 1) {
-        gotoPage(OOK_LIST_PAGE);
-      }
-
-      else if (radioMenuIndex == 2) {
-        gotoPage(LISTENING_PAGE);
-      }
-
-      else if (radioMenuIndex == 3) {
-        gotoPage(TRANSMIT_PAGE);
-      }
-
-      else {
-        txSetIndex = 0;
-        gotoPage(TX_SET_PAGE);
-      }
+      menuActivate();
     }
 
     return;
@@ -203,7 +132,7 @@ void handleButton(int key) {
 
     if (key == 2) {
       rawDisarm();
-      gotoPage(RADIO_MENU);
+      gotoPage(MENU_PAGE);
     }
 
     else if (key == 3) {
@@ -249,7 +178,7 @@ void handleButton(int key) {
     }
 
     else if (key == 2) {
-      gotoPage(RADIO_MENU);
+      gotoPage(MENU_PAGE);
     }
 
     return;
@@ -320,7 +249,7 @@ void handleButton(int key) {
     else if (key == 2) {
 
       saveTxSettings();
-      gotoPage(RADIO_MENU);
+      gotoPage(MENU_PAGE);
     }
 
     else if (key == 3) {
@@ -367,7 +296,7 @@ void handleButton(int key) {
   if (currentPage == LISTENING_PAGE) {
 
     if (key == 2) {
-      gotoPage(RADIO_MENU);
+      gotoPage(MENU_PAGE);
     }
 
     else if (key == 3) {
@@ -424,7 +353,7 @@ void handleButton(int key) {
   if (currentPage == TRANSMIT_PAGE) {
 
     if (key == 2) {
-      gotoPage(RADIO_MENU);
+      gotoPage(MENU_PAGE);
     }
 
     else if (key == 3) {
@@ -438,7 +367,7 @@ void handleButton(int key) {
   if (currentPage == ABOUT_PAGE) {
 
     if (key == 2) {
-      gotoPage(MAIN_MENU);
+      menuOpen(MENU_MAIN);
     }
 
     else if (key == 3) {
@@ -460,7 +389,7 @@ void handleButton(int key) {
 
   // OTHER PAGES
   if (key == 2) {
-    gotoPage(MAIN_MENU);
+    gotoPage(MENU_PAGE);
   }
 }
 
@@ -485,7 +414,8 @@ void pollButtons() {
           if (splashActive) {
 
             splashActive = false;
-            currentPage = MAIN_MENU;
+            currentMenu = MENU_MAIN;
+            currentPage = MENU_PAGE;
           }
 
           else if (i == 3 && (currentPage == CAPTURE_LOG_PAGE ||
@@ -586,11 +516,16 @@ void pollButtons() {
 // the selection stays visible; ^ / v on the right hint at more content
 void drawScrollingMenu(
   const char* title,
-  const char* const* items,
+  const char* badge,
+  const MenuEntry* entries,
   int count,
   int selected,
   int& top
 ) {
+
+  if (count <= 0) {
+    return;
+  }
 
   if (top > selected) {
     top = selected;
@@ -614,9 +549,12 @@ void drawScrollingMenu(
 
   display.drawStr(3, 10, title);
 
+  if (badge != nullptr) {
+    display.drawStr(128 - display.getStrWidth(badge) - 2, 10, badge);
+  }
+
   display.drawHLine(0, 13, 128);
 
-  // Same as the main menu: 6x10 font, 14 px rows, full-width selection box, 3-row window
   display.setFont(u8g2_font_6x10_tf);
 
   for (int row = 0; row < MENU_VISIBLE; row++) {
@@ -636,7 +574,7 @@ void drawScrollingMenu(
       display.setDrawColor(0);
     }
 
-    display.drawStr(6, y, items[idx]);
+    display.drawStr(6, y, entries[idx].label);
 
     display.setDrawColor(1);
   }
@@ -656,42 +594,21 @@ void drawScrollingMenu(
 
 void drawMenu() {
 
-  display.clearBuffer();
+  int count = 0;
 
-  display.setFont(u8g2_font_6x10_tf);
+  const MenuEntry* entries = menuTable(currentMenu, count);
 
-  display.drawStr(2, 10, "HACKERLINK");
-  display.drawStr(92, 10, "HL-32");
-
-  display.drawHLine(0, 13, 128);
-
-  for (int i = 0; i < MAIN_MENU_COUNT; i++) {
-
-    int y = 27 + i * 15;
-
-    if (i == mainMenuIndex) {
-
-      display.drawBox(1, y - 10, 126, 13);
-
-      display.setDrawColor(0);
-    }
-
-    display.drawStr(6, y, mainMenuItems[i]);
-
-    display.setDrawColor(1);
+  if (entries == nullptr || count <= 0) {
+    return;
   }
 
-  display.sendBuffer();
-}
-
-void drawRadioMenu() {
-
   drawScrollingMenu(
-    "SIGNAL MONITOR",
-    radioMenuItems,
-    RADIO_MENU_COUNT,
-    radioMenuIndex,
-    radioMenuTop
+    menuTitle(currentMenu),
+    (currentMenu == MENU_MAIN) ? "HL-32" : nullptr,
+    entries,
+    count,
+    menuIndex,
+    menuTop
   );
 }
 
@@ -792,6 +709,7 @@ void drawOokRxPage() {
 
   display.drawStr(3, 63, bandNames[bandIndex]);
   display.drawStr(40, 63, "OK:CLR");
+  display.drawStr(96, 63, captureEnabled ? "REC" : "MON");
 
   display.sendBuffer();
 }
@@ -1352,6 +1270,111 @@ void drawAbout() {
   display.drawStr(3, 44, "FIRMWARE: V" FW_VERSION);
   display.drawStr(3, 55, "BUILD " __DATE__);
   display.drawStr(3, 63, "OK: QR CODE");
+
+  display.sendBuffer();
+}
+
+void drawMonitorPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "SIGNAL MONITOR");
+
+  display.drawStr(100, 9, captureEnabled ? "REC" : "MON");
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (radioOK) {
+    lastRssi = ELECHOUSE_cc1101.getRssi();
+  }
+
+  display.setCursor(3, 23);
+  display.print("MODE ");
+  display.print(modeText());
+
+  display.setCursor(70, 23);
+  display.print(bandNames[bandIndex]);
+
+  display.setCursor(3, 33);
+  display.print("RSSI ");
+  display.print(lastRssi);
+  display.print(" dBm");
+
+  display.setCursor(3, 43);
+  display.print("EDGES ");
+  display.print(ringEdges);
+
+  display.setCursor(3, 53);
+  display.print("SIGNALS ");
+  display.print(frameCount);
+  display.print("  PKT ");
+  display.print(packetsReceived);
+
+  display.drawStr(3, 63, "BACK TO EXIT");
+
+  display.sendBuffer();
+}
+
+
+void drawDeviceManagerPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "DEVICE MANAGER");
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  // One list per radio. Only the sub-GHz counters exist so far; the other
+  // modules stay at zero until their scanners are implemented.
+  display.setCursor(3, 23);
+  display.print("SUB-GHZ  ");
+  display.print(frameCount);
+  display.print(" saved");
+
+  display.setCursor(3, 33);
+  display.print("PACKETS  ");
+  display.print(captureCount);
+  display.print(" logged");
+
+  display.setCursor(3, 43);
+  display.print("BT DEV   0");
+
+  display.setCursor(3, 53);
+  display.print("WIFI DEV 0");
+
+  display.drawStr(3, 63, "OPEN WIRELESS");
+
+  display.sendBuffer();
+}
+
+
+void drawPlaceholderPage() {
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, placeholderLabel);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  display.drawStr(3, 26, "MODULE EMPTY");
+
+  display.drawStr(3, 38, "NOT WIRED YET");
+
+  display.drawStr(3, 52, "This screen is a stub:");
+
+  display.drawStr(3, 62, "BACK TO EXIT");
 
   display.sendBuffer();
 }

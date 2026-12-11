@@ -9,9 +9,14 @@
 // CC1101, plus ESP32 board support 3.3.12.
 #include "config.h"
 #include "types.h"
+#include "menu.h"
 #include "state.h"
 
 #include "util.h"
+#include "mod_subghz.h"
+#include "mod_ble.h"
+#include "mod_wifi.h"
+#include "mod_nfc.h"
 #include "qr.h"
 #include "radio.h"
 #include "ook.h"

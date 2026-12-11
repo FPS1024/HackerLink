@@ -59,7 +59,7 @@
 // This file holds no mutable state, only constants and the display object.
 // ==========================================================
 
-#define FW_VERSION "2.6"
+#define FW_VERSION "2.7"
 #define HW_MODEL   "HL-32 V1"
 
 // ---- OLED (I2C) ----
