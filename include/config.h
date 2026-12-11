@@ -60,6 +60,9 @@
 // ==========================================================
 
 #define FW_VERSION "2.7"
+
+// System Info is paged; add a page by extending the switch in drawSystemInfo()
+#define SYSINFO_PAGES 4
 #define HW_MODEL   "HL-32 V1"
 
 // ---- OLED (I2C) ----

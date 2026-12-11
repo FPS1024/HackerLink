@@ -137,6 +137,10 @@ void loop() {
       case PLACEHOLDER_PAGE:
         drawPlaceholderPage();
         break;
+
+      case PAGE_NONE:
+        // Entries that only open a submenu never become the current page
+        break;
     }
   }
 }

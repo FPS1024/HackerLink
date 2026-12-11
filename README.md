@@ -94,6 +94,12 @@ whole problem.
 * **Diagnostics**: the sniffer page shows RSSI and the arm counter, plus a noise
   watchdog that restarts capture when a jammed band piles up edges without ever
   producing a burst.
+* **System Info as a booklet**: four pages turned with UP / DOWN, same frame and
+  page counter on each. *Hardware* (board, chip model, cores and clock, flash
+  size, PSRAM, MAC), *Flash* (app partition usage against `getSketchSize()` +
+  `getFreeSketchSpace()`, with a filled progress bar and percentage, plus free
+  heap), *Radio* (CC1101 state and mode, band, auto scan, records, packets, RSSI
+  and edge count), *Firmware* (version, core, IDF, build date, repository).
 * **Repo QR code**: About > OK renders `https://github.com/FPS1024/HackerLink`
   as a QR symbol (version 3, ECC low, 29 modules at 2x2 pixels each). There is
   no encoder in the firmware: the 29x29 module pattern is a 116-byte table in
@@ -146,6 +152,7 @@ which reads its title straight from the table, so a new stub costs one line.
 | Placeholder (stub) | - | - | back |
 | Saved Frames | select | short: replay, long: delete | short: back, long: rename |
 | TX Settings | move | change value | back |
+| System Info | page back / forward | next page | back |
 | About | - | show repo QR code | back (from the QR: back to About) |
 
 ## Required libraries

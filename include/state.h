@@ -88,6 +88,7 @@ inline MenuId currentMenu = MENU_MAIN;
 inline int    menuIndex = 0;
 inline int    menuTop = 0;              // first visible row of the 3-row window
 inline const char* placeholderLabel = "";
+inline uint8_t sysInfoPage = 0;   // page of the System Info booklet
 inline int    menuSavedIndex[MENU_COUNT] = {0};  // per-level cursor memory
 inline int    menuSavedTop[MENU_COUNT]   = {0};  // title of the stub screen
 

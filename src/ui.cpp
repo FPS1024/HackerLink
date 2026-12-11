@@ -387,6 +387,24 @@ void handleButton(int key) {
     return;
   }
 
+  // SYSTEM INFO (paged)
+  if (currentPage == SYSTEM_INFO) {
+
+    if (key == 0) {
+      sysInfoPage = (sysInfoPage + SYSINFO_PAGES - 1) % SYSINFO_PAGES;
+    }
+
+    else if (key == 1 || key == 3) {
+      sysInfoPage = (sysInfoPage + 1) % SYSINFO_PAGES;
+    }
+
+    else if (key == 2) {
+      gotoPage(MENU_PAGE);
+    }
+
+    return;
+  }
+
   // OTHER PAGES
   if (key == 2) {
     gotoPage(MENU_PAGE);
@@ -1205,35 +1223,166 @@ const char* modeText() {
   }
 }
 
+// Shared by the storage page: one outlined bar, filled from the left
+static void drawProgressBar(int x, int y, int w, int h, int pct) {
+
+  if (pct < 0) {
+    pct = 0;
+  }
+
+  if (pct > 100) {
+    pct = 100;
+  }
+
+  display.drawFrame(x, y, w, h);
+
+  int inner = w - 2;
+
+  int fill = (inner * pct + 50) / 100;
+
+  if (fill > 0) {
+    display.drawBox(x + 1, y + 1, fill, h - 2);
+  }
+}
+
+// System Info is a small booklet: one topic per page, UP / DOWN to turn pages.
+// Every page keeps the same frame (title, page counter, rule), so flipping does
+// not feel like jumping between unrelated screens. Body text stays 5x7 and each
+// line is kept under 20 characters, which is what fits next to the 3 px margin.
 void drawSystemInfo() {
+
+  char buf[32];
+
+  if (sysInfoPage >= SYSINFO_PAGES) {
+    sysInfoPage = 0;
+  }
 
   display.clearBuffer();
 
   display.setFont(u8g2_font_6x10_tf);
 
-  display.drawStr(2, 10, "SYSTEM INFORMATION");
+  display.drawStr(2, 10, "SYSTEM INFO");
+
+  snprintf(buf, sizeof(buf), "%d/%d", sysInfoPage + 1, SYSINFO_PAGES);
+
+  display.drawStr(128 - display.getStrWidth(buf) - 3, 10, buf);
 
   display.drawHLine(0, 13, 128);
 
   display.setFont(u8g2_font_5x7_tf);
 
-  display.drawStr(3, 24, "DEVICE: " HW_MODEL);
-  display.drawStr(3, 34, "MCU: ESP32");
-  display.drawStr(3, 44, "RADIO: CC1101");
+  switch (sysInfoPage) {
 
-  display.setCursor(3, 54);
-  display.print("CHIP: ");
-  display.print(radioOK ? "OK" : "ERROR");
+    // ---------------- page 1: hardware ----------------
+    case 0:
 
-  display.setCursor(60, 54);
-  display.print("MODE: ");
-  display.print(modeText());
+      display.drawStr(3, 23, "BOARD  " HW_MODEL);
 
-  display.setCursor(3, 63);
-  display.print("PKT: ");
-  display.print(packetsReceived);
-  display.print("  FRM: ");
-  display.print(frameCount);
+      snprintf(buf, sizeof(buf), "CHIP   %s", ESP.getChipModel());
+      display.drawStr(3, 33, buf);
+
+      snprintf(buf, sizeof(buf), "CORES  %d @ %lu MHz", ESP.getChipCores(),
+               (unsigned long)getCpuFrequencyMhz());
+      display.drawStr(3, 43, buf);
+
+      snprintf(buf, sizeof(buf), "FLASH %luMB  PSRAM %s",
+               (unsigned long)(ESP.getFlashChipSize() / (1024UL * 1024UL)),
+               (ESP.getPsramSize() > 0) ? "yes" : "no");
+      display.drawStr(3, 53, buf);
+
+      {
+        uint64_t mac = ESP.getEfuseMac();
+
+        snprintf(buf, sizeof(buf), "MAC %04lX%08lX",
+                 (unsigned long)((uint16_t)(mac >> 32)),
+                 (unsigned long)(uint32_t)mac);
+      }
+      display.drawStr(3, 63, buf);
+
+      break;
+
+    // ---------------- page 2: flash and RAM ----------------
+    case 1:
+    {
+      // The sketch lives in the app partition; free sketch space is the rest of
+      // that partition, i.e. what an OTA image could still use. Together they
+      // are the budget the bar is measured against.
+      uint32_t used = ESP.getSketchSize();
+      uint32_t freeSpace = ESP.getFreeSketchSpace();
+      uint32_t total = used + freeSpace;
+
+      int pct = 0;
+
+      if (total > 0) {
+        pct = (int)((uint64_t)used * 100 / total);
+      }
+
+      display.drawStr(3, 22, "APP FLASH");
+
+      snprintf(buf, sizeof(buf), "%d%%", pct);
+
+      display.drawStr(128 - display.getStrWidth(buf) - 3, 22, buf);
+
+      drawProgressBar(3, 25, 122, 10, pct);
+
+      snprintf(buf, sizeof(buf), "USED  %lu / %lu KB",
+               (unsigned long)(used / 1024), (unsigned long)(total / 1024));
+      display.drawStr(3, 45, buf);
+
+      snprintf(buf, sizeof(buf), "FREE  %lu KB",
+               (unsigned long)(freeSpace / 1024));
+      display.drawStr(3, 54, buf);
+
+      snprintf(buf, sizeof(buf), "HEAP  %lu / %lu KB",
+               (unsigned long)(ESP.getFreeHeap() / 1024),
+               (unsigned long)(ESP.getHeapSize() / 1024));
+      display.drawStr(3, 63, buf);
+
+      break;
+    }
+
+    // ---------------- page 3: radio ----------------
+    case 2:
+
+      display.drawStr(3, 23, radioOK ? "CC1101  OK" : "CC1101  ERROR");
+
+      display.drawStr(128 - display.getStrWidth(modeText()) - 3, 23,
+                      modeText());
+
+      snprintf(buf, sizeof(buf), "BAND   %.2f MHz", bandFreq());
+      display.drawStr(3, 33, buf);
+
+      snprintf(buf, sizeof(buf), "AUTOSCAN  %s", autoScan ? "ON" : "OFF");
+      display.drawStr(3, 43, buf);
+
+      snprintf(buf, sizeof(buf), "REC %d/%d    PKT %lu", frameCount, MAX_FRAMES,
+               (unsigned long)packetsReceived);
+      display.drawStr(3, 53, buf);
+
+      snprintf(buf, sizeof(buf), "RSSI %d  EDGES %lu", lastRssi,
+               (unsigned long)ringEdges);
+      display.drawStr(3, 63, buf);
+
+      break;
+
+    // ---------------- page 4: firmware ----------------
+    default:
+
+      display.drawStr(3, 23, "FIRMWARE  V" FW_VERSION);
+
+      snprintf(buf, sizeof(buf), "CORE      %d.%d.%d", ESP_ARDUINO_VERSION_MAJOR,
+               ESP_ARDUINO_VERSION_MINOR, ESP_ARDUINO_VERSION_PATCH);
+      display.drawStr(3, 33, buf);
+
+      snprintf(buf, sizeof(buf), "IDF       %s", ESP.getSdkVersion());
+      display.drawStr(3, 43, buf);
+
+      display.drawStr(3, 53, "BUILT  " __DATE__);
+
+      display.drawStr(3, 63, "FPS1024/HackerLink");
+
+      break;
+  }
 
   display.sendBuffer();
 }
