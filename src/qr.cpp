@@ -7,7 +7,7 @@
 #pragma push_macro("HIGH")
 #undef LOW
 #undef HIGH
-#include "../include/qrcodegen.hpp"
+#include "qrcodegen.hpp"
 static const qrcodegen::QrCode::Ecc QR_ECC = qrcodegen::QrCode::Ecc::LOW;
 #pragma pop_macro("HIGH")
 #pragma pop_macro("LOW")
@@ -15,7 +15,8 @@ static const qrcodegen::QrCode::Ecc QR_ECC = qrcodegen::QrCode::Ecc::LOW;
 // ==========================================================
 // QR code rendering for the About screen.
 // Encoding is done by the vendored qrcodegen library (MIT, Project Nayuki):
-// include/qrcodegen.hpp, src/qrcodegen.cpp, LICENSE-qrcodegen.txt.
+// src/qrcodegen.hpp (kept next to its .cpp so the plain include below finds it),
+// src/qrcodegen.cpp, LICENSE-qrcodegen.txt.
 //
 // Layout on a 128x64 panel:
 //   a full repo URL needs version 3 (29 modules) at ECC LOW;

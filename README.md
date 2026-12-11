@@ -45,7 +45,6 @@ HackerLink/
 │   ├── storage.h         NVS persistence, record add/delete
 │   ├── ui.h              drawing, button scanning, page logic
 │   ├── qr.h              QR code drawing for the About screen
-│   ├── qrcodegen.hpp     vendored QR encoder (Project Nayuki, MIT)
 │   └── util.h            serial helpers
 └── src/
     ├── radio.cpp
@@ -53,6 +52,7 @@ HackerLink/
     ├── storage.cpp
     ├── ui.cpp
     ├── qr.cpp             128x64 layout of the QR symbol
+    ├── qrcodegen.hpp      vendored QR encoder, header next to its .cpp
     ├── qrcodegen.cpp      vendored QR encoder (Project Nayuki, MIT)
     └── util.cpp
 ```
@@ -152,7 +152,7 @@ How to install:
 `Wire.h`, `SPI.h` and `Arduino.h` come with the core and need no installation.
 
 The QR encoder is **not** a fourth library to install: qrcodegen (Project Nayuki,
-MIT) is vendored in the repository as `include/qrcodegen.hpp` and
+MIT) is vendored in the repository as `src/qrcodegen.hpp` and
 `src/qrcodegen.cpp`, licence in `LICENSE-qrcodegen.txt`. It is compiled together
 with the rest of `src/`.
 
