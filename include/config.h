@@ -59,7 +59,7 @@
 // This file holds no mutable state, only constants and the display object.
 // ==========================================================
 
-#define FW_VERSION "2.5"
+#define FW_VERSION "2.6"
 #define HW_MODEL   "HL-32 V1"
 
 // ---- OLED (I2C) ----
@@ -153,6 +153,8 @@ inline const int CAPTURE_SIZE = 20;
 inline const int PAYLOAD_KEEP = 6;
 
 // ---- Repository URL, shown as a QR code on the About screen ----
+// Documentation only: the symbol itself is a baked module table in src/qr.cpp.
+// If this string changes, regenerate that table.
 // Keep it short: every extra character can push the symbol to the next
 // version, and a bigger symbol means fewer pixels per module on a 128x64 panel.
 #define REPO_URL "https://github.com/FPS1024/HackerLink"

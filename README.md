@@ -4,7 +4,7 @@ Handheld sub-GHz tool built on an ESP32, a 128x64 SSD1306 OLED and a CC1101
 transceiver. It records OOK waveforms from remote controls (garage doors,
 e-bikes, bells, gates) as one continuous burst and replays them verbatim.
 
-Firmware version: **2.5**
+Firmware version: **2.6**
 
 **Before building, install the three dependencies** - see
 [Required libraries](#required-libraries): U8g2 (SSD1306 OLED),
@@ -51,9 +51,7 @@ HackerLink/
     ├── ook.cpp
     ├── storage.cpp
     ├── ui.cpp
-    ├── qr.cpp             128x64 layout of the QR symbol
-    ├── qrcodegen.hpp      vendored QR encoder, header next to its .cpp
-    ├── qrcodegen.cpp      vendored QR encoder (Project Nayuki, MIT)
+    ├── qr.cpp             baked QR bitmap + 128x64 layout
     └── util.cpp
 ```
 
@@ -97,10 +95,13 @@ whole problem.
   watchdog that restarts capture when a jammed band piles up edges without ever
   producing a burst.
 * **Repo QR code**: About > OK renders `https://github.com/FPS1024/HackerLink`
-  as a QR symbol (version 3, ECC low, 29 modules at 2x2 pixels each). The panel
-  is filled white so the symbol keeps a quiet zone and standard polarity, which
-  scans from a phone even at 128x64. Edit `REPO_URL` in `include/config.h` to
-  point it somewhere else.
+  as a QR symbol (version 3, ECC low, 29 modules at 2x2 pixels each). There is
+  no encoder in the firmware: the 29x29 module pattern is a 116-byte table in
+  `src/qr.cpp`, so the page costs no RAM and no CPU to build. The panel is
+  filled white first, which gives the symbol a real quiet zone and the standard
+  dark-on-light polarity scanners expect. To point it elsewhere, regenerate the
+  table for the new URL (29 modules, ECC L) and update `REPO_URL` in
+  `include/config.h` as documentation.
 
 ## Controls
 
@@ -151,10 +152,9 @@ How to install:
 
 `Wire.h`, `SPI.h` and `Arduino.h` come with the core and need no installation.
 
-The QR encoder is **not** a fourth library to install: qrcodegen (Project Nayuki,
-MIT) is vendored in the repository as `src/qrcodegen.hpp` and
-`src/qrcodegen.cpp`, licence in `LICENSE-qrcodegen.txt`. It is compiled together
-with the rest of `src/`.
+Nothing else is needed for the QR code either: the symbol is a hard-coded
+module table in `src/qr.cpp`, so no encoder library is compiled in and nothing
+is generated at runtime.
 
 ## Build and flash
 

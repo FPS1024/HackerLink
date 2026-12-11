@@ -1328,12 +1328,16 @@ void drawQrPage() {
     return;
   }
 
-  drawQrCode(REPO_URL);
+  drawQrCode();
 }
 
 void drawAbout() {
 
   display.clearBuffer();
+
+  // Defensive: the QR page draws with colour 0 and restores 1, but text here
+  // must never be rendered in black.
+  display.setDrawColor(1);
 
   display.setFont(u8g2_font_6x10_tf);
 
