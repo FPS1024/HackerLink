@@ -59,7 +59,7 @@
 // This file holds no mutable state, only constants and the display object.
 // ==========================================================
 
-#define FW_VERSION "2.4"
+#define FW_VERSION "2.5"
 #define HW_MODEL   "HL-32 V1"
 
 // ---- OLED (I2C) ----
@@ -151,6 +151,11 @@ inline const unsigned long REARM_TIME_MS = 1200;
 // ---- Storage ----
 inline const int CAPTURE_SIZE = 20;
 inline const int PAYLOAD_KEEP = 6;
+
+// ---- Repository URL, shown as a QR code on the About screen ----
+// Keep it short: every extra character can push the symbol to the next
+// version, and a bigger symbol means fewer pixels per module on a 128x64 panel.
+#define REPO_URL "https://github.com/FPS1024/HackerLink"
 
 // ---- Timing ----
 inline const unsigned long SAMPLE_INTERVAL = 250;

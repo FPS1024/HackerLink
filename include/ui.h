@@ -29,6 +29,7 @@ void drawDeleteConfirm();
 void drawTransmitPage();
 void drawSystemInfo();
 void drawAbout();
+void drawQrPage();
 
 const char* modeText();
 

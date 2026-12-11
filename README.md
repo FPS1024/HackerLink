@@ -4,7 +4,7 @@ Handheld sub-GHz tool built on an ESP32, a 128x64 SSD1306 OLED and a CC1101
 transceiver. It records OOK waveforms from remote controls (garage doors,
 e-bikes, bells, gates) as one continuous burst and replays them verbatim.
 
-Firmware version: **2.4**
+Firmware version: **2.5**
 
 **Before building, install the three dependencies** - see
 [Required libraries](#required-libraries): U8g2 (SSD1306 OLED),
@@ -44,12 +44,16 @@ HackerLink/
 │   ├── ook.h             edge capture, burst record, verbatim replay
 │   ├── storage.h         NVS persistence, record add/delete
 │   ├── ui.h              drawing, button scanning, page logic
+│   ├── qr.h              QR code drawing for the About screen
+│   ├── qrcodegen.hpp     vendored QR encoder (Project Nayuki, MIT)
 │   └── util.h            serial helpers
 └── src/
     ├── radio.cpp
     ├── ook.cpp
     ├── storage.cpp
     ├── ui.cpp
+    ├── qr.cpp             128x64 layout of the QR symbol
+    ├── qrcodegen.cpp      vendored QR encoder (Project Nayuki, MIT)
     └── util.cpp
 ```
 
@@ -92,6 +96,11 @@ whole problem.
 * **Diagnostics**: the sniffer page shows RSSI and the arm counter, plus a noise
   watchdog that restarts capture when a jammed band piles up edges without ever
   producing a burst.
+* **Repo QR code**: About > OK renders `https://github.com/FPS1024/HackerLink`
+  as a QR symbol (version 3, ECC low, 29 modules at 2x2 pixels each). The panel
+  is filled white so the symbol keeps a quiet zone and standard polarity, which
+  scans from a phone even at 128x64. Edit `REPO_URL` in `include/config.h` to
+  point it somewhere else.
 
 ## Controls
 
@@ -101,6 +110,7 @@ whole problem.
 | OOK Sniffer | - | - | back |
 | Saved Frames | select | short: replay, long: delete | short: back, long: rename |
 | TX Settings | move | change value | back |
+| About | - | show repo QR code | back (from the QR: back to About) |
 
 ## Required libraries
 
@@ -140,6 +150,11 @@ How to install:
    one shipped with the core.
 
 `Wire.h`, `SPI.h` and `Arduino.h` come with the core and need no installation.
+
+The QR encoder is **not** a fourth library to install: qrcodegen (Project Nayuki,
+MIT) is vendored in the repository as `include/qrcodegen.hpp` and
+`src/qrcodegen.cpp`, licence in `LICENSE-qrcodegen.txt`. It is compiled together
+with the rest of `src/`.
 
 ## Build and flash
 

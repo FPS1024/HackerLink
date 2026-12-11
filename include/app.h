@@ -12,6 +12,7 @@
 #include "state.h"
 
 #include "util.h"
+#include "qr.h"
 #include "radio.h"
 #include "ook.h"
 #include "storage.h"

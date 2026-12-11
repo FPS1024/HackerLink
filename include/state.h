@@ -81,6 +81,7 @@ inline uint32_t packetsReceived = 0;
 inline RadioMode radioMode = RMODE_OFF;
 inline Page      currentPage = MAIN_MENU;
 inline bool      splashActive = true;
+inline bool      qrDrawn = false;        // QR bitmap already built for this visit
 
 // ---- Menu ----
 inline int mainMenuIndex = 0;

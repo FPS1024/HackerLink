@@ -125,6 +125,10 @@ void loop() {
       case ABOUT_PAGE:
         drawAbout();
         break;
+
+      case QR_PAGE:
+        drawQrPage();
+        break;
     }
   }
 }

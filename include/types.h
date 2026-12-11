@@ -54,7 +54,8 @@ enum Page {
   DELETE_CONFIRM_PAGE,
   TRANSMIT_PAGE,
   SYSTEM_INFO,
-  ABOUT_PAGE
+  ABOUT_PAGE,
+  QR_PAGE
 };
 
 #endif

@@ -79,6 +79,8 @@ void gotoPage(Page page) {
 
   currentPage = page;
 
+  qrDrawn = false;   // any page change invalidates the cached QR bitmap
+
   switch (page) {
 
     case OOK_RX_PAGE:
@@ -427,6 +429,30 @@ void handleButton(int key) {
 
     else if (key == 3) {
       transmitTestPacket();
+    }
+
+    return;
+  }
+
+  // ABOUT
+  if (currentPage == ABOUT_PAGE) {
+
+    if (key == 2) {
+      gotoPage(MAIN_MENU);
+    }
+
+    else if (key == 3) {
+      gotoPage(QR_PAGE);
+    }
+
+    return;
+  }
+
+  // QR CODE
+  if (currentPage == QR_PAGE) {
+
+    if (key == 2) {
+      gotoPage(ABOUT_PAGE);
     }
 
     return;
@@ -1294,6 +1320,17 @@ void drawSystemInfo() {
   display.sendBuffer();
 }
 
+void drawQrPage() {
+
+  // drawQrCode() renders once and then just keeps the panel as it is;
+  // qrDrawn is cleared by gotoPage() every time the page is entered.
+  if (qrDrawn) {
+    return;
+  }
+
+  drawQrCode(REPO_URL);
+}
+
 void drawAbout() {
 
   display.clearBuffer();
@@ -1310,7 +1347,7 @@ void drawAbout() {
   display.drawStr(3, 33, "MODEL: " HW_MODEL);
   display.drawStr(3, 44, "FIRMWARE: V" FW_VERSION);
   display.drawStr(3, 55, "BUILD " __DATE__);
-  display.drawStr(3, 63, __TIME__);
+  display.drawStr(3, 63, "OK: QR CODE");
 
   display.sendBuffer();
 }
