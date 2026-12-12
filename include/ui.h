@@ -38,6 +38,16 @@ void drawWifiApPage();
 void drawWifiApInfoPage();
 void drawWifiApModePage();
 void drawWifiApQrPage();
+void drawChannelMonitorPage();
+void drawWifiAnalyzerPage();
+#if HL_ENABLE_BT
+void drawBleScanPage();
+void drawBleDevPage();
+void drawBleExplorerPage();
+void drawBleBeaconPage();
+void drawBleSignalPage();
+void drawBtClassicPage();
+#endif
 void drawOtaPage();
 
 const char* modeText();

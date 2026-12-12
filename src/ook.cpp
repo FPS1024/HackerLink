@@ -535,7 +535,7 @@ void updateAutoScan() {
   }
 
   // Both live screens hop; the standalone Signal Monitor page counts edges too
-  bool live = (currentPage == OOK_RX_PAGE || currentPage == MONITOR_PAGE);
+  bool live = (currentPage == OOK_RX_PAGE || hlAppIs("subghz.monitor"));
 
   if (!live || radioMode != RMODE_OOK_RX) {
     return;

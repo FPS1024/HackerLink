@@ -39,14 +39,35 @@ void setup() {
   sysInfoInit();       // flash geometry, cached: the image size is not cheap
 
   initRadio();
+
+  // Prints the ABI table and the heap it has to live in. Cheap, and the first
+  // thing worth seeing when an app refuses to mount.
+  hlAppSelfTest();
+
+  // Which presentation backend this build carries, and how many rows it fits.
+  hlUiSelfTest();
+
+  // The notice is part of the binary, and the boot log proves which wording this
+  // build carries. Same hash as the About screen, checkable from the outside.
+  hlLegalBoot();
 }
 
 void loop() {
 
   wifiScanPoll();
   apInfoPoll();
+  cmPoll();
+  waPoll();
+#if HL_ENABLE_BT
+  bleScanPoll();
+  btClassicPoll();
+#endif
   apModePoll();
   otaPoll();
+
+  // Registry owned apps get one call per pass; it is budgeted and reported, not
+  // armed against the watchdog, so a slow app cannot reset the whole device.
+  hlAppLoop();
 
   pollButtons();
 
@@ -121,18 +142,12 @@ void loop() {
         drawTransmitPage();
         break;
 
-      case SYSTEM_INFO:
-        drawSystemInfo();
-        break;
 
       case ABOUT_PAGE:
         drawAbout();
         break;
 
 
-      case MONITOR_PAGE:
-        drawMonitorPage();
-        break;
 
       case DEVICE_MANAGER_PAGE:
         drawDeviceManagerPage();
@@ -142,28 +157,36 @@ void loop() {
         drawPlaceholderPage();
         break;
 
-      case WIFI_SCAN_PAGE:
-        drawWifiScanPage();
-        break;
 
-      case WIFI_AP_PAGE:
-        drawWifiApPage();
-        break;
 
-      case WIFI_APINFO_PAGE:
-        drawWifiApInfoPage();
-        break;
 
-      case WIFI_APMODE_PAGE:
-        drawWifiApModePage();
-        break;
 
-      case WIFI_APQR_PAGE:
-        drawWifiApQrPage();
-        break;
+
+
+
+#if HL_ENABLE_BT
+
+
+
+
+
+#endif
 
       case OTA_PAGE:
         drawOtaPage();
+        break;
+
+      case APP_PAGE:
+        // Whatever the registry has mounted owns the frame. Nothing mounted means
+        // the page was left over from a refused mount, so fall back to the menu.
+        if (hlAppActive()) {
+          hlAppDraw();
+        }
+
+        else {
+          drawMenu();
+        }
+
         break;
 
       case PAGE_NONE:

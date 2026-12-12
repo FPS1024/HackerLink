@@ -9,9 +9,9 @@
 
 static const MenuEntry MAIN_ENTRIES[] = {
   { "Wireless",       PAGE_NONE,           MENU_WIRELESS, MFLAG_NONE },
-  { "Signal Monitor", MONITOR_PAGE,        MENU_COUNT,    MFLAG_NONE },
+  { "Signal Monitor", APP_PAGE,            MENU_COUNT,    MFLAG_NONE, "subghz.monitor" },
   { "Device Manager", DEVICE_MANAGER_PAGE, MENU_COUNT,    MFLAG_NONE },
-  { "System Info",    SYSTEM_INFO,         MENU_COUNT,    MFLAG_NONE },
+  { "System Info",    APP_PAGE,            MENU_COUNT,    MFLAG_NONE, "core.sysinfo" },
   { "About",          ABOUT_PAGE,          MENU_COUNT,    MFLAG_NONE },
 };
 
@@ -150,6 +150,13 @@ void menuActivate() {
   }
 
   const MenuEntry& entry = entries[menuIndex];
+
+  // Registered apps: the table names an id, the loader owns everything else -
+  // radio arbitration, lifecycle and the page they run on.
+  if (entry.appId != nullptr) {
+    openApp(entry.appId);
+    return;
+  }
 
   if (entry.submenu != MENU_COUNT) {
     menuOpen(entry.submenu);

@@ -53,17 +53,15 @@ enum Page {
   CAPTURE_LOG_PAGE,
   DELETE_CONFIRM_PAGE,
   TRANSMIT_PAGE,
-  SYSTEM_INFO,
   ABOUT_PAGE,
-  MONITOR_PAGE,
   DEVICE_MANAGER_PAGE,
   PLACEHOLDER_PAGE,
-  WIFI_SCAN_PAGE,      // nearby access points, strongest first
-  WIFI_AP_PAGE,        // one access point in detail
-  WIFI_APINFO_PAGE,    // raw beacon of that access point
-  WIFI_APMODE_PAGE,    // this board as its own access point (on/off switch)
-  WIFI_APQR_PAGE,      // join QR for that access point
-  OTA_PAGE             // firmware upload over the access point
+  OTA_PAGE,            // firmware upload over the access point
+
+  // Owned by the app registry: whichever app is mounted draws this page and
+  // receives its keys. Nothing else distinguishes one app screen from another,
+  // which is what keeps this enum from growing every time a module is added.
+  APP_PAGE
 };
 
 #endif

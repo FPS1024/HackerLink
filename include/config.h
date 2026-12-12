@@ -180,6 +180,40 @@ inline const uint16_t OTA_PORT = 8080;
 // bar does not stall a percent short of the end.
 inline const unsigned long OTA_ENVELOPE_BYTES = 256;
 
+// ---- Bluetooth ----
+// Bluedroid (BLE + classic) adds roughly 730 KB of flash. That does not fit the
+// 1.9 MB app slot of the 4 MB partition table - it lands at 102% - so the 16 MB
+// profile is what the Bluetooth screens are built for. Set this to 0 on a 4 MB
+// board to compile them out; the Bluetooth menu then falls back to placeholder
+// screens and the firmware stays around 1.3 MB.
+//
+// Guarded so build.sh can override it: arduino-cli --build-property
+// "build.extra_flags=-DHL_ENABLE_BT=0" wins over the default below.
+// About screen: lines of the notice visible at once, and how far one key press
+// scrolls. 5 lines fit under the header at 5x7.
+#define NOTICE_ROWS 5
+#define NOTICE_STEP 4
+
+// App loader diagnostics: prints the ABI table at boot and reports the first app
+// that overruns its loop budget over Serial. Costs a few hundred bytes, so it is
+// on in development builds and can be switched off with -DHL_APP_DIAG=0.
+#ifndef HL_APP_DIAG
+#define HL_APP_DIAG 1
+#endif
+
+#ifndef HL_ENABLE_BT
+#define HL_ENABLE_BT 1
+#endif
+
+// ---- Presentation backend selection ----
+// 1 = the stock U8g2 renderer for the 128x64 monochrome panel (src/hl_ui_stock.cpp).
+// To ship a different look, or a different panel, add src/hl_ui_<name>.cpp that
+// defines hlUiBackend(), and build with -DHL_UI_BACKEND_STOCK=0 so the stock
+// file is left out. See include/hl_ui.h for the contract.
+#ifndef HL_UI_BACKEND_STOCK
+#define HL_UI_BACKEND_STOCK 1
+#endif
+
 // ---- Repository URL, shown on the About screen ----
 // REPO_SLUG is what the About screen prints; REPO_URL is the full address for
 // the documentation. Neither is drawn as a QR symbol any more - the join QR of

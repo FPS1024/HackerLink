@@ -37,6 +37,7 @@ struct MenuEntry {
   Page        page;      // PAGE_NONE when the entry opens a submenu
   MenuId      submenu;   // MENU_COUNT when the entry opens a page
   uint8_t     flags;
+  const char* appId;     // APP_PAGE entries: which app the loader should mount
 };
 
 const MenuEntry* menuTable(MenuId id, int& count);
@@ -46,5 +47,9 @@ MenuId           menuParent(MenuId id);
 void menuOpen(MenuId id);   // enter a menu, selection back to the top
 void menuMove(int delta);   // UP / DOWN
 void menuActivate();        // OK
+
+// Mounts an app through the registry and switches to APP_PAGE. Returns false when
+// the id is unknown or the ABI does not match, leaving the current page alone.
+bool openApp(const char* appId);
 
 #endif

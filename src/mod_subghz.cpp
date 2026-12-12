@@ -9,7 +9,7 @@
 // ==========================================================
 
 const MenuEntry SUBGHZ_ENTRIES[] = {
-  { "Signal Monitor", OOK_RX_PAGE,     MENU_COUNT, MFLAG_MONITOR_ONLY },
+  { "Signal Monitor", APP_PAGE,        MENU_COUNT, MFLAG_MONITOR_ONLY, "subghz.monitor" },
   { "Signal Capture", OOK_RX_PAGE,     MENU_COUNT, MFLAG_NONE },
   { "Saved Signals",  OOK_LIST_PAGE,   MENU_COUNT, MFLAG_NONE },
   { "Transmit",       TRANSMIT_PAGE,   MENU_COUNT, MFLAG_NONE },

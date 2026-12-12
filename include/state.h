@@ -93,9 +93,19 @@ inline const char* placeholderLabel = "";        // title of the stub screen
 
 // ---- Pages that keep their own cursor ----
 inline uint8_t sysInfoPage = 0;   // page of the System Info booklet
+
+inline uint8_t aboutView = 0;     // 0 = build info, 1 = notice of use
+inline uint8_t aboutTop = 0;      // first notice line on screen
 inline int     wifiApIndex = 0;   // cursor of the Wi-Fi list
 inline int     wifiApTop = 0;     // first visible row of the Wi-Fi list
 inline uint8_t apInfoPage = 0;    // sub-page of the beacon view
+inline int     bleIndex = 0;      // cursor of the BLE list
+inline int     bleTop = 0;        // first visible row of the BLE list
+inline int     btIndex = 0;       // cursor of the classic inquiry list
+inline int     btTop = 0;         // first visible row of that list
+inline uint8_t bleDevPage = 0;    // sub-page of the BLE detail view
+inline uint8_t bleDevAddr[6] = {0, 0, 0, 0, 0, 0};   // device the detail shows
+inline bool    bleDevSet = false;
 
 // ---- Module behaviour switches ----
 inline bool captureEnabled = true;   // false while the monitor-only entry is open

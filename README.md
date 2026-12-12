@@ -42,7 +42,13 @@ HackerLink/
 │   ├── state.h           mutable global state (C++17 inline variables)
 │   ├── menu.h            menu tree and navigation
 │   ├── mod_subghz.h      Sub-GHz entry table
-│   ├── mod_ble.h         Bluetooth entry table (stubs)
+│   ├── hl_app.h          application ABI: descriptor, keys, radio, caps
+│   ├── hl_registry.h     loader: mount, key/time dispatch, self test
+│   ├── hl_ui.h           presentation ABI: scene descriptors, backend contract
+│   ├── legal.h           notice of use, compiled into the image
+│   ├── mod_ble.h         Bluetooth entry table
+│   ├── ble_scan.h        scan engine, device table, advertisement parser
+│   ├── bt_classic.h      BR/EDR inquiry through the Bluedroid GAP layer
 │   ├── mod_wifi.h        Wi-Fi entry table
 │   ├── mod_nfc.h         NFC / RFID entry table (stubs)
 │   ├── radio.h           band handling, chip init, packet TX/RX
@@ -50,6 +56,8 @@ HackerLink/
 │   ├── storage.h         NVS persistence, record add/delete
 │   ├── wifi_scan.h       access point scanner (async, sorted by RSSI)
 │   ├── ap_info.h         raw beacon parser: ciphers, PMF, HT, vendor IEs
+│   ├── chan_mon.h        channel 1-13 frame counts, bar chart
+│   ├── wifi_analyzer.h   the same counts over time, waterfall
 │   ├── wifi_ap.h         access point mode: credentials, switch, join payload
 │   ├── ota.h             firmware upload over that access point
 │   ├── sysinfo.h         flash geometry, cached at boot
@@ -62,11 +70,30 @@ HackerLink/
     ├── storage.cpp
     ├── menu.cpp
     ├── mod_subghz.cpp
+    ├── hl_registry.cpp   registry table, ABI checks, radio arbitration
+    ├── hl_ui.cpp         scene dispatch, degrade to text, backend self test
+    ├── hl_ui_stock.cpp   reference backend: 128x64 mono, U8g2
+    ├── legal.cpp         the notice text and its fingerprint
+    ├── app_sysinfo.cpp   System Info as an app
+    ├── app_monitor.cpp   sub-GHz Signal Monitor as an app
+    ├── app_wifiscan.cpp  Network Scanner (list, network, beacon dump)
+    ├── app_wifiap.cpp    Access Point (switch, join QR)
+    ├── app_chanmon.cpp   Channel Monitor
+    ├── app_wifianalyzer.cpp  Wi-Fi Analyzer
+    ├── app_blescan.cpp   BLE Scanner (list, device, signal)
+    ├── app_bleexplorer.cpp   Device Explorer
+    ├── app_beacon.cpp    Beacon Lab
+    ├── app_signal.cpp    BLE Signal Monitor
+    ├── app_classic.cpp   Classic Scanner
     ├── mod_ble.cpp
+    ├── ble_scan.cpp      scan task, merge callback, beacon decode
+    ├── bt_classic.cpp    inquiry, class-of-device table
     ├── mod_wifi.cpp
     ├── mod_nfc.cpp
     ├── wifi_scan.cpp
     ├── ap_info.cpp
+    ├── chan_mon.cpp      hop, count, one bar per channel
+    ├── wifi_analyzer.cpp hop, count, quantise, push a waterfall column
     ├── wifi_ap.cpp       credentials in NVS, softAP, idle timeout
     ├── ota.cpp           HTTP upload endpoint on top of Update.h
     ├── sysinfo.cpp       chip / table / slot / image sizes, measured once
@@ -131,9 +158,54 @@ whole problem.
   mode, parks it on that channel and parses the first beacon (or probe response)
   from that BSSID — 2.5 s timeout, then it closes the sniffer again. Three pages:
   security (RSN cipher suites, AKM list, and the **MFPR / MFPC** bits, i.e. whether
-  forged deauthentication frames are rejected), radio (channel and HT width,
+  management frames are protected under 802.11w), radio (channel and HT width,
   beacon interval, DTIM, top rate, country) and capabilities plus vendor OUIs.
   Nothing is transmitted: the firmware only listens.
+* **Channel monitor**: one radio cannot watch thirteen channels at once, so it
+  walks them — 250 ms of promiscuous listening per channel, a full sweep in
+  3.2 s. The bar chart always holds the newest count per channel, so the bars
+  refresh from left to right on every pass, and the bar of the channel being
+  sampled is drawn as an outline so the sweep is visible. The height is relative
+  to the busiest channel (a quiet band would otherwise scale one stray frame to
+  full height) and the header shows frames per second for the last sweep. Counts
+  only management and data frames: block acks and CTS say the channel is busy but
+  are not traffic. OK freezes the picture — reading a number that is overwritten
+  every 250 ms is otherwise hopeless.
+* **Wi-Fi analyzer**: the same hop-and-count plotted against time. Every
+  completed sweep becomes one 2 px column of a waterfall, 59 of them, so about
+  35 s of history slides leftwards; density is quantised to four levels and each
+  cell lights one, two or three of its 3 px rows, because the panel has no
+  greyscale. Channel 13 sits at the top and channel 1 at the bottom, so the axis
+  runs with frequency. This is where the channel monitor's averages stop hiding
+  things: a beacon every 100 ms shows as a dashed streak, a channel that only
+  wakes up for a microwave shows as a short block. OK clears the history, since
+  after moving the board the old streaks are just stale.
+* **BLE scanner**: one scan engine feeds four screens. `BLEDevice::init()` puts
+  Bluedroid up, the advertisements arrive in a callback that copies what it
+  needs into a fixed table under a critical section, and the scan itself runs in
+  its own task — `BLEScan::start()` blocks until the window ends, which would
+  freeze the display if it were called from `loop()`. The list is sorted by
+  RSSI and shows the advertised name, falling back to the last three address
+  bytes, because plenty of devices never send a name. Active scan, so scan
+  responses (which is where most names live) are collected too.
+* **Classic inquiry**: the other radio. Headsets, keyboards, car kits and older
+  phones never advertise over BLE, so this runs a real BR/EDR inquiry through
+  `esp_bt_gap_start_discovery`, about 10 s, and lists address, name and class of
+  device — the class is what tells a headset from a phone when neither sends a
+  name. The controller runs in BTDM mode (classic and BLE share it), so the two
+  never run at the same time: opening one page stops the other.
+* **Device explorer and beacon lab**: the explorer keeps everything the table
+  has seen this session, most advertisements first, with a `?` on devices that
+  stopped answering. The beacon lab filters to advertisements that decoded as a
+  beacon and decodes them: iBeacon proximity UUID / major / minor, Eddystone-URL
+  into a readable address, Eddystone-UID and TLM by name, AltBeacon detected by
+  its `BE AC` marker. The detail view has two pages — identity and radio, then
+  the payload, which is the only place a UUID or a URL ever appears.
+* **BLE signal monitor**: one device pinned from its detail page, RSSI sampled
+  twice a second into a 60-sample graph on a fixed −40 … −100 dBm axis. Fixed,
+  not auto-scaled: with a moving axis every graph looks dramatic and none of them
+  mean anything. `LOST` appears when the device stops answering while the line
+  keeps what it heard.
 * **System Info as a booklet**: four pages turned with UP / DOWN, same frame and
   page counter on each. *Hardware* (board, chip model, cores and clock, **chip
   flash size vs how much the partition table maps**, PSRAM, MAC), *Flash* (image
@@ -191,17 +263,21 @@ HACKERLINK
 |   |                   |              Transmit
 |   |                   |              Packet RX
 |   |                   |              TX Settings
-|   |-- Bluetooth ------ BLE Scanner / Classic Scanner / Device Explorer /
-|   |                    Beacon Lab / Signal Monitor     (stubs)
+|   |-- Bluetooth ------ BLE Scanner     (live: advertisers, strongest first)
+|   |                    Classic Scanner  (live: BR/EDR inquiry)
+|   |                    Device Explorer  (everything seen this session)
+|   |                    Beacon Lab       (iBeacon / Eddystone, decoded)
+|   |                    Signal Monitor   (RSSI of one device over time)
 |   |-- Wi-Fi ---------- Network Scanner  (live, with per-AP detail and beacon view)
 |                        Access Point     (live: this board as an access point)
-|                        Channel Monitor / Wi-Fi Analyzer     (stubs)
+|                        Channel Monitor  (live: frames per channel, bar chart)
+|                        Wi-Fi Analyzer   (live: the same counts over time)
 |   `-- NFC / RFID ----- Tag Scanner / Tag Information /
 |                        Tag Emulator / Saved Tags        (stubs)
 |-- Signal Monitor ----- cross-module live view (RSSI, edges, frames, packets)
 |-- Device Manager ----- per-radio counters for everything found or saved
 |-- System Info
-`-- About -------------- OK opens the repository QR code
+`-- About -------------- long press OK opens the OTA update page
 ```
 
 Nothing in the menu is labelled "Back": the BACK key walks up the tree via
@@ -212,6 +288,179 @@ rows at a time in the same 6x10 font and scrolls with UP / DOWN.
 helpers; each radio owns its own table in `include/mod_*.h` / `src/mod_*.cpp`.
 Entries that are not implemented yet point at one shared placeholder screen,
 which reads its title straight from the table, so a new stub costs one line.
+NFC / RFID is at that stage. Every Wi-Fi and Bluetooth entry now has a real
+page behind it, and the Bluetooth ones disappear into the placeholder screen
+again when the firmware is built with `HL_ENABLE_BT=0`.
+
+## Application ABI
+
+Screens are moving out of the page enum and into apps. An app is a descriptor in
+flash plus five functions, declared once in `include/hl_app.h`:
+
+```c
+const hl_app_t hl_app_example = {
+  HL_ABI_VERSION, sizeof(hl_app_t),
+  "example.reader", "Example", &caps,
+  enter, leave, loop, key, draw,
+  HL_RADIO_NONE, 0,
+  { nullptr, nullptr, nullptr, nullptr, nullptr, nullptr }
+};
+```
+
+Registering it is one line in `src/hl_registry.cpp` and one row in a menu table:
+
+```c
+{ "Example", APP_PAGE, MENU_COUNT, MFLAG_NONE, "example.reader" },
+```
+
+The loader (`hlAppMount`) then does the four things an app must never do for
+itself: validate the ABI, stop every radio the app did not ask for, call `enter()`,
+and remember what is mounted so BACK can always unwind through `leave()`.
+
+**Why the contract looks the way it does.** Everything is C linkage with fixed
+width integers and plain function pointers. `String`, `std::vector`, and even a
+bare `bool` inside a struct carry C++ ABI that shifts with every toolchain
+upgrade; a blob built against one core has to keep mounting on the next. The
+descriptor therefore carries `abi` and `struct_size`, and ends in six reserved
+pointers:
+
+* a **major** bump means an existing field changed meaning, moved or vanished -
+  a loader must refuse it;
+* a **minor** bump means fields were only appended and the reserved tail shrank -
+  an old loader still accepts the new app, because `struct_size` tells it where
+  the builder stopped writing;
+* `HL_APP_MIN_SIZE` is the floor a v1 loader may read, anything shorter is a
+  different generation and is rejected rather than misread.
+
+**What the loader enforces now:** major match, `struct_size` floor, non-null
+id/title/enter/leave/draw, id length within `HL_APP_ID_MAX` (ids are persisted,
+so an id is a wire format: renaming one after release silently orphans its saved
+data). Apps that fail are refused at mount, never at first dispatch, and the
+refusal is printed over Serial.
+
+**What it does not enforce yet:** the declared `stack_bytes` / `heap_bytes` are
+advisory. `loop()` is measured against `loop_budget_ms` and the first overrun is
+reported, but the task watchdog is deliberately not armed for apps - a reset in
+the middle of a capture is worse than a slow frame.
+
+**Migration status:** every Wi-Fi and Bluetooth screen is an app now, and their
+page values are gone from `enum Page` entirely - so a screen cannot be reached
+twice by two different mechanisms:
+
+| App id | Menu | Views |
+|---|---|---|
+| `wifi.scan` | Wi-Fi -> Network Scanner | list, network, beacon dump |
+| `wifi.ap` | Wi-Fi -> Access Point | switch, join QR |
+| `wifi.chanmon` | Wi-Fi -> Channel Monitor | bars |
+| `wifi.analyzer` | Wi-Fi -> Wi-Fi Analyzer | waterfall |
+| `bt.blescan` | Bluetooth -> BLE Scanner | list, device, signal |
+| `bt.classic` | Bluetooth -> Classic Scanner | inquiry |
+| `bt.explorer` | Bluetooth -> Device Explorer | list, device, signal |
+| `bt.beacon` | Bluetooth -> Beacon Lab | list, payload |
+| `bt.signal` | Bluetooth -> Signal Monitor | graph of the pinned device |
+| `core.sysinfo` | System Info | four page booklet |
+| `subghz.monitor` | Signal Monitor / Sub-GHz | bars |
+
+Views are app-local integers, not pages. The detail screens (a device, a beacon
+dump, the signal graph) used to be separate entries in the page enum and separate
+switch cases; they are now just `s_view` inside the app that owns them, so
+switching between them cannot touch the radio at all.
+
+The sub-GHz capture flow, Device Manager, About, OTA and the placeholder still use
+the old page dispatch. That is the next batch, and it is the one that needs the
+hardware present: the capture flow is a state machine (listen -> log -> label ->
+store) whose transitions are easier to verify with a keypad than with a compiler.
+
+## Presentation backend
+
+Drawing is now behind an interface, so the look of the device can be replaced
+without touching a single app or menu. The split:
+
+- the kernel knows the menu tree, the keys and every piece of business logic;
+- a scene says *what* to show, never where a pixel goes;
+- a backend decides fonts, colours, layout and, with its own display driver,
+  the panel itself.
+
+`include/hl_ui.h` holds the contract. A scene is one of ten kinds (menu, list,
+detail, bars, waterfall, plot, progress, QR, notice, splash) sharing a common
+header:
+
+```c
+typedef struct {
+  hl_scene_head_t head;   // kind, title, badge, hint
+  union {
+    hl_scene_menu_t      menu;      // items, count, selected, top
+    hl_scene_list_t      list;      // rows: text, right value, level, flags
+    hl_scene_detail_t    detail;    // text lines, first, page, pages
+    ...
+  } u;
+} hl_scene_t;
+```
+
+No coordinates, no font names, no colours. "Selected" is a boolean; a monochrome
+backend draws an inverted box, a colour one can draw a rounded highlight.
+
+A backend implements `hlUiBackend()`:
+
+```c
+static const hl_ui_backend_t STOCK_BACKEND = {
+  HL_UI_VERSION, "stock-128x64-1bpp", 128, 64, 1, 0, 0,
+  HL_SCENE_BIT(HL_SC_MENU) | HL_SCENE_BIT(HL_SC_DETAIL),
+  rows_per_screen, draw, flush
+};
+```
+
+`rows_per_screen()` is what makes a second panel possible: the kernel keeps the
+selection inside the window using the number the backend reports, so a 320x240
+panel simply scrolls later and no kernel code changes.
+
+**Degradation.** A backend only has to render `HL_SC_DETAIL`. Any scene kind it
+does not list in `supports` is rebuilt by the kernel as a text block - title,
+`[kind]`, hint - and handed back. A backend that implements menus alone still
+shows something readable for a waterfall.
+
+Shipping a different look:
+
+1. add `src/hl_ui_<name>.cpp` defining `hlUiBackend()`;
+2. build with `-DHL_UI_BACKEND_STOCK=0` so the stock file is left out.
+
+ESP32 has no dynamic loading, so a backend is compiled in, not installed. The
+same is true of changing the panel: that is a backend plus a display driver,
+never an app.
+
+Migrated so far: the whole menu tree (`drawScrollingMenu` -> `HL_SC_MENU`). The
+remaining pages still draw themselves; they move one scene kind at a time, and
+the stock backend is the reference for what each one has to look like.
+
+## Notice of use
+
+The full statement is [`DISCLAIMER.md`](DISCLAIMER.md): what the firmware provides
+(drivers, a scheduler, an app interface), that nothing transmits unless a key is
+pressed, and the MIT warranty and liability disclaimer restated in the place where
+someone looks before they operate the device.
+
+A shortened form is **compiled into the image**. It is one string in `.rodata`
+(`src/legal.cpp`); About renders it line by line out of flash when you press OK,
+and `setup()` prints its length and fingerprint:
+
+```
+[legal] notice v1, 478 bytes, 28 lines, hash 0B653CF2
+```
+
+The hash is an FNV-1a over every byte, computed at boot. That is also what keeps
+the linker from dropping the string: a constant only ever assigned to a pointer
+may be collected, one whose bytes are summed cannot. Two devices printing
+different hashes are not running the same wording, which is the property that
+matters when the question is "what did this firmware tell you".
+
+Check it on the artefact, not on the repository:
+
+```sh
+strings build/HackerLink.ino.bin | grep -A2 "HACKERLINK HL-32$"
+```
+
+The on-device text ends with `Full text: DISCLAIMER.md` for the same reason the
+hash exists - the pointer to the long version has to survive in the binary too.
 
 ## Controls
 
@@ -227,6 +476,14 @@ which reads its title straight from the table, so a new stub costs one line.
 | Beacon view | flip page | re-sniff | back to the access point |
 | Access Point (switch) | show join QR (only while on) | start / stop | back |
 | Join QR | - | - | back to the switch |
+| Channel Monitor | - | freeze / resume the sweep | back |
+| Wi-Fi Analyzer | - | clear the history | back |
+| BLE Scanner | move | open device | back |
+| BLE device | flip page | graph its RSSI | back |
+| Device Explorer | move | open device | back |
+| Beacon Lab | move | open the payload | back |
+| BLE Signal | - | restart the graph | back |
+| Classic Scanner | move | scan again | back |
 | System Info | page back / forward | next page | back |
 | About | - | - (long press: OTA update) | back |
 | OTA update | - | - | back (cancels the access point) |
@@ -240,7 +497,10 @@ installed through the Arduino IDE.
 |---|---|---|---|
 | 1 | **U8g2** by oliver (olikraus) | 2.36.19 | SSD1306 128x64 OLED driver, I2C with frame buffer |
 | 2 | **SmartRC-CC1101-Driver-Lib** by Little Satan (LSatan) | 3.0.2 | CC1101 transceiver driver over SPI |
-| 3 | **ESP32 board support** by Espressif Systems | 3.3.12 | ESP32 core, toolchain, `Preferences` (NVS) |
+| 3 | **ESP32 board support** by Espressif Systems | 3.3.12 | ESP32 core, toolchain, `Preferences` (NVS), Wi-Fi, **BLE (Bluedroid)** and classic Bluetooth |
+
+No Bluetooth library has to be installed: `BLEDevice`, `BLEScan` and the
+`esp_gap_bt_api` used by the classic inquiry all ship with the ESP32 core.
 
 The QR encoder (**qrcodegen** by Project Nayuki, MIT) is vendored as
 `src/qrcodegen.cpp` + `src/qrcodegen.hpp`, so it does not have to be installed
@@ -296,6 +556,14 @@ is generated at runtime.
    |---|---|---|---|---|
    | 4 MB | `4MB (32Mb)` | `Minimal SPIFFS (1.9MB APP with OTA)` | 1.875 MB | 64 % |
    | 16 MB | `16MB (128Mb)` | `16M Flash (3MB APP/9.9MB FATFS)` | 3 MB | 40 % |
+
+   **Bluetooth needs the 16 MB profile.** Bluedroid (BLE + classic) adds about
+   730 KB, which puts the image at 2.0 MB - over the 1.9 MB slot of the 4 MB
+   table. `./build.sh 4m` therefore passes `-DHL_ENABLE_BT=0` and builds the
+   sub-GHz and Wi-Fi features only (1.28 MB, 65%); the Bluetooth menu keeps its
+   five rows and they open the placeholder screen. Building by hand, either pass
+   `--build-property "compiler.cpp.extra_flags=-DHL_ENABLE_BT=0"` or set
+   `HL_ENABLE_BT` to 0 in `include/config.h`.
 
    `Default 4MB with spiffs` technically has two slots as well, but only 1.25 MB
    each - the image barely fits and the next feature breaks it. On a 16 MB board
@@ -407,6 +675,31 @@ to be re-recorded.
   authentication beyond the WPA2 key, so anyone who can join can flash the
   board. While the OTA page is open the idle shutdown is suspended, so remember
   to leave the page when the upload is done.
+* Bluetooth is receive only: advertisements and inquiry responses are listened
+  to, nothing is advertised, paired or connected, so GATT services and
+  characteristics cannot be enumerated.
+* An advertisement is all the BLE screens ever see, and it is at most 31 bytes
+  of payload (255 with extended advertising, which hardly anything uses). A
+  device that keeps its name out of the advertisement stays unnamed here.
+* Classic inquiry returns address, name, class of device and RSSI - no services,
+  no vendor, and about 10 s per pass. Devices that are already connected to
+  something may not answer at all.
+* BLE and classic share one controller in BTDM mode, and that controller shares
+  the radio with Wi-Fi: only one of the three runs at a time, which is what
+  `gotoPage()` enforces. Leaving the pages stops the scan; the table stays.
+* The BLE table holds 16 devices. When it is full the coldest entry is dropped
+  for a newcomer, so a busy place shows the sixteen that are actually talking.
+* Channel Monitor and the analyzer report *frames*, not airtime in milliseconds:
+  the ESP32 exposes neither the frame duration nor a channel-load counter, and
+  estimating duration from length would be a guess. Comparing channels and
+  watching them over time is what the two views are for.
+* Both hop between the thirteen channels with one radio, so neither can follow a
+  single conversation: it sees at most 250 ms (monitor) or 45 ms (analyzer) of a
+  channel per pass. Fine for a picture of the band, useless for capturing a
+  handshake — which is deliberate.
+* The waterfall is 59 columns, i.e. about 35 s at the default dwell, and it lives
+  in RAM only: leaving the page drops the history (the radio is handed back so
+  sub-GHz capture stays clean).
 * The join QR is a version 3 symbol at 2 px per module, which is close to the
   floor for a phone camera on a 0.96" panel. A longer SSID or password pushes it
   to version 4, where the modules drop to 1 px and scanning becomes unreliable;

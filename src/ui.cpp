@@ -69,19 +69,28 @@ void gotoPage(Page page) {
   // its coexistence timers disturb sub-GHz capture. Access point mode keeps the
   // radio alive across its two pages - the join QR has to work while someone is
   // actually standing there with a phone - but not beyond them.
-  bool apFamily = (page == WIFI_APMODE_PAGE || page == WIFI_APQR_PAGE ||
-                   page == OTA_PAGE);
-
-  if (page != WIFI_SCAN_PAGE && page != WIFI_AP_PAGE &&
-      page != WIFI_APINFO_PAGE && !apFamily) {
-
-    apInfoStop();
+  // Every front end is stopped first, always. The old dispatch had to be careful
+  // here: it kept the current page's own scanner alive and switched only what
+  // changed. Apps do not need that care - gotoPage(APP_PAGE) runs before
+  // hlAppMount(), which then reserves exactly what the app asked for. So this is
+  // now a plain "all off", and the only page that still owns a radio through
+  // this function is OTA, which starts its own access point for the upload.
+  if (page != OTA_PAGE) {
 
     // Stops the upload server before the interface it is bound to disappears.
     otaLeave();
     apModeStop();
-    wifiScanLeave();
   }
+
+  wifiScanLeave();
+  apInfoStop();
+  cmLeave();
+  waLeave();
+
+#if HL_ENABLE_BT
+  bleScanLeave();     // the tables survive, only the scan stops
+  btClassicLeave();
+#endif
 
   switch (page) {
 
@@ -101,37 +110,18 @@ void gotoPage(Page page) {
       radioEnterPacketRx();
       break;
 
-    case WIFI_SCAN_PAGE:
-      rawDisarm();       // one radio at a time
-      apInfoStop();
-      wifiScanEnter();
-      break;
 
-    case WIFI_AP_PAGE:
-      apInfoStop();
-      break;
 
-    case WIFI_APINFO_PAGE:
-      rawDisarm();
-      apInfoPage = 0;
-      apInfoStart(apAt(wifiApIndex));
-      break;
 
-    case WIFI_APMODE_PAGE:
-      // Only enter the switch page with the radio free; whether the access
-      // point itself is up is the user's call, not the page's.
-      rawDisarm();       // one radio at a time
-      apInfoStop();
 
-      if (!apRunning()) {
-        wifiScanLeave();
-      }
 
-      break;
 
-    case WIFI_APQR_PAGE:
-      rawDisarm();
-      break;
+
+#if HL_ENABLE_BT
+    // The four BLE screens share one scan: entering any of them starts it and
+    // the table is already populated when the next one opens.
+
+#endif
 
     case OTA_PAGE:
       rawDisarm();       // one radio at a time
@@ -144,12 +134,6 @@ void gotoPage(Page page) {
       // Leaving a live screen always restores the default: store what you hear
       captureEnabled = true;
       rawDisarm();
-      break;
-
-    case MONITOR_PAGE:
-      // Cross-module live view: listen, never store
-      captureEnabled = false;
-      radioEnterOokRx();
       break;
 
     default:
@@ -186,6 +170,24 @@ void handleButton(int key) {
   }
 
   // OOK SNIFFER
+  // Pages owned by the app registry. The mounted app gets first refusal on every
+  // key; BACK is the one it cannot keep, so leave() always runs exactly once.
+  if (currentPage == APP_PAGE) {
+
+    if (hlAppDispatchKey((uint8_t)key)) {
+      return;
+    }
+
+    if (key == 2) {
+
+      hlAppUnmount();
+
+      gotoPage(MENU_PAGE);
+    }
+
+    return;
+  }
+
   if (currentPage == OOK_RX_PAGE) {
 
     if (key == 2) {
@@ -428,7 +430,31 @@ void handleButton(int key) {
   // the OTA page instead, which is something the hands can use.
   if (currentPage == ABOUT_PAGE) {
 
-    if (key == 2) {
+    if (key == 3) {
+
+      aboutView = (aboutView + 1) % 2;
+      aboutTop = 0;
+    }
+
+    else if (aboutView == 1 && key == 0) {
+
+      aboutTop = (aboutTop >= 4) ? aboutTop - 4 : 0;
+    }
+
+    else if (aboutView == 1 && key == 1) {
+
+      int last = hlLegalLines() - NOTICE_ROWS;
+
+      if (aboutTop < last) {
+        aboutTop += 4;
+      }
+
+      if (aboutTop > last) {
+        aboutTop = (last > 0) ? last : 0;
+      }
+    }
+
+    else if (key == 2) {
       menuOpen(MENU_MAIN);
     }
 
@@ -446,123 +472,42 @@ void handleButton(int key) {
   }
 
   // WIFI LIST
-  if (currentPage == WIFI_SCAN_PAGE) {
-
-    int count = apCount();
-
-    if (key == 0 && count > 0) {
-      wifiApIndex = (wifiApIndex + count - 1) % count;
-    }
-
-    else if (key == 1 && count > 0) {
-      wifiApIndex = (wifiApIndex + 1) % count;
-    }
-
-    else if (key == 3 && count > 0) {
-      gotoPage(WIFI_AP_PAGE);
-    }
-
-    else if (key == 2) {
-      gotoPage(MENU_PAGE);
-    }
-
-    return;
-  }
 
   // WIFI DETAIL
-  if (currentPage == WIFI_AP_PAGE) {
-
-    int count = apCount();
-
-    if (key == 0 && count > 0) {
-      wifiApIndex = (wifiApIndex + count - 1) % count;
-    }
-
-    else if (key == 1 && count > 0) {
-      wifiApIndex = (wifiApIndex + 1) % count;
-    }
-
-    else if (key == 3) {
-      gotoPage(WIFI_APINFO_PAGE);
-    }
-
-    else if (key == 2) {
-      gotoPage(WIFI_SCAN_PAGE);
-    }
-
-    return;
-  }
 
   // BEACON VIEW
-  if (currentPage == WIFI_APINFO_PAGE) {
-
-    if (key == 0) {
-      apInfoPage = (apInfoPage + 2) % 3;
-    }
-
-    else if (key == 1) {
-      apInfoPage = (apInfoPage + 1) % 3;
-    }
-
-    else if (key == 3) {
-      apInfoStart(apAt(wifiApIndex));
-    }
-
-    else if (key == 2) {
-      gotoPage(WIFI_AP_PAGE);
-    }
-
-    return;
-  }
 
   // ACCESS POINT MODE
   // OK is the switch itself; UP shows the join QR while the network is up.
   // A new password is a long press, so it cannot happen by accident: every
   // client already joined would be kicked off.
-  if (currentPage == WIFI_APMODE_PAGE) {
-
-    if (key == 3) {
-      apModeToggle();
-    }
-
-    else if (key == 0 && apRunning()) {
-      gotoPage(WIFI_APQR_PAGE);
-    }
-
-    else if (key == 2) {
-      gotoPage(MENU_PAGE);
-    }
-
-    return;
-  }
 
   // ACCESS POINT JOIN QR
-  if (currentPage == WIFI_APQR_PAGE) {
 
-    if (key == 2) {
-      gotoPage(WIFI_APMODE_PAGE);
-    }
+  // CHANNEL MONITOR
+  // OK freezes the picture: the sweep needs 3.2 s per pass, which is a long
+  // time to chase a number that keeps being overwritten.
 
-    return;
-  }
+  // WI-FI ANALYZER
+  // OK clears the waterfall instead of pausing it: the history is the point,
+  // and after moving the board the old streaks are just stale.
 
-  // SYSTEM INFO (paged)
-  if (currentPage == SYSTEM_INFO) {
+#if HL_ENABLE_BT
+  // BLE LIST
 
-    if (key == 0) {
-      sysInfoPage = (sysInfoPage + SYSINFO_PAGES - 1) % SYSINFO_PAGES;
-    }
+  // BLE DEVICE DETAIL
+  // Two pages: identity and radio, then whatever payload the device carried.
+  // OK hands the device to the signal page, which is the only thing that wants
+  // to keep following one address after the list has moved on.
 
-    else if (key == 1 || key == 3) {
-      sysInfoPage = (sysInfoPage + 1) % SYSINFO_PAGES;
-    }
+  // DEVICE EXPLORER
 
-    else if (key == 2) {
-      gotoPage(MENU_PAGE);
-    }
+  // BEACON LAB
 
-    return;
-  }
+  // BLE SIGNAL
+
+  // CLASSIC INQUIRY
+#endif
 
   // OTHER PAGES
   if (key == 2) {
@@ -597,8 +542,8 @@ void pollButtons() {
 
           else if (i == 3 && (currentPage == CAPTURE_LOG_PAGE ||
                               currentPage == OOK_LIST_PAGE ||
-                              currentPage == WIFI_APMODE_PAGE ||
-                              currentPage == ABOUT_PAGE)) {
+                              currentPage == ABOUT_PAGE ||
+                              (currentPage == APP_PAGE && hlAppIs("wifi.ap")))) {
 
             okPressStarted = millis();
             okLongPressHandled = false;
@@ -624,7 +569,7 @@ void pollButtons() {
               handleButton(3);          // short press = replay
             }
 
-            else if (currentPage == WIFI_APMODE_PAGE) {
+            else if (currentPage == APP_PAGE && hlAppIs("wifi.ap")) {
               handleButton(3);          // short press = switch the access point
             }
           }
@@ -712,7 +657,8 @@ void pollButtons() {
   // long press OK on the access point page = new password
   if (
     !splashActive &&
-    currentPage == WIFI_APMODE_PAGE &&
+    currentPage == APP_PAGE &&
+    hlAppIs("wifi.ap") &&
     buttonState[3] == LOW &&
     okPressStarted > 0 &&
     !okLongPressHandled &&
@@ -725,8 +671,9 @@ void pollButtons() {
   }
 }
 
-// Original look (5x7 font, 10 px spacing) is kept, only a 3-row window is added:
-// the selection stays visible; ^ / v on the right hint at more content
+// Keep the selection inside the window, then hand the scene to the backend.
+// The row count comes from the backend, not from a constant here: a taller
+// panel simply scrolls later, and no kernel code changes.
 void drawScrollingMenu(
   const char* title,
   const char* badge,
@@ -740,69 +687,50 @@ void drawScrollingMenu(
     return;
   }
 
+  int rows = (int)hlUiRowsPerScreen();
+
+  if (rows < 1) {
+    rows = 1;
+  }
+
   if (top > selected) {
     top = selected;
   }
 
-  if (top < selected - (MENU_VISIBLE - 1)) {
-    top = selected - (MENU_VISIBLE - 1);
+  if (top < selected - (rows - 1)) {
+    top = selected - (rows - 1);
   }
 
-  if (top > count - MENU_VISIBLE) {
-    top = count - MENU_VISIBLE;
+  if (top > count - rows) {
+    top = count - rows;
   }
 
   if (top < 0) {
     top = 0;
   }
 
-  display.clearBuffer();
+  // Labels are borrowed, not copied: the tables live in flash for the whole
+  // run. The window is capped because a scene is built on the stack.
+  static const char* labels[24];
 
-  display.setFont(u8g2_font_6x10_tf);
+  int n = (count > 24) ? 24 : count;
 
-  display.drawStr(3, 10, title);
-
-  if (badge != nullptr) {
-    display.drawStr(128 - display.getStrWidth(badge) - 2, 10, badge);
+  for (int i = 0; i < n; i++) {
+    labels[i] = entries[i].label;
   }
 
-  display.drawHLine(0, 13, 128);
+  hl_scene_t scene = {};
 
-  display.setFont(u8g2_font_6x10_tf);
+  scene.head.kind  = HL_SC_MENU;
+  scene.head.title = title;
+  scene.head.badge = badge;
 
-  for (int row = 0; row < MENU_VISIBLE; row++) {
+  scene.u.menu.items    = labels;
+  scene.u.menu.count    = (uint16_t)n;
+  scene.u.menu.selected = (uint16_t)((selected < n) ? selected : n - 1);
+  scene.u.menu.top      = (uint16_t)top;
 
-    int idx = top + row;
-
-    if (idx >= count) {
-      break;
-    }
-
-    int y = 24 + row * MENU_ROW_H;
-
-    if (idx == selected) {
-
-      display.drawBox(1, y - 9, 126, 12);
-
-      display.setDrawColor(0);
-    }
-
-    display.drawStr(6, y, entries[idx].label);
-
-    display.setDrawColor(1);
-  }
-
-  display.setFont(u8g2_font_5x7_tf);
-
-  if (top > 0) {
-    display.drawStr(110, 63, "^");
-  }
-
-  if (top + MENU_VISIBLE < count) {
-    display.drawStr(120, 63, "v");
-  }
-
-  display.sendBuffer();
+  hlUiDraw(&scene);
 }
 
 void drawMenu() {
@@ -1612,17 +1540,67 @@ void drawAbout() {
 
   display.setFont(u8g2_font_6x10_tf);
 
-  display.drawStr(2, 10, "ABOUT HACKERLINK");
+  if (aboutView == 0) {
 
-  display.drawHLine(0, 13, 128);
+    display.drawStr(2, 10, "ABOUT HACKERLINK");
+
+    display.drawHLine(0, 13, 128);
+
+    display.setFont(u8g2_font_5x7_tf);
+
+    display.drawStr(3, 22, "MODEL   " HW_MODEL);
+    display.drawStr(3, 33, "FIRMWARE V" FW_VERSION);
+    display.drawStr(3, 44, "BUILD   " __DATE__);
+    display.drawStr(3, 55, REPO_SLUG);
+    display.drawStr(3, 63, "OK = NOTICE");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  // Notice of use. The text is read straight out of flash, one line at a time,
+  // and scrolled rather than shrunk: this is the one screen that has to stay
+  // legible on a 0.96 inch panel.
+  char buf[16];
+
+  display.drawStr(2, 10, "NOTICE OF USE");
+
+  int lines = hlLegalLines();
+
+  int last = (lines > NOTICE_ROWS) ? lines - NOTICE_ROWS : 0;
+
+  if (aboutTop > last) {
+    aboutTop = last;
+  }
+
+  snprintf(buf, sizeof(buf), "%d/%d", aboutTop / NOTICE_STEP + 1,
+           last / NOTICE_STEP + 1);
 
   display.setFont(u8g2_font_5x7_tf);
 
-  display.drawStr(3, 22, "MODEL   " HW_MODEL);
-  display.drawStr(3, 33, "FIRMWARE V" FW_VERSION);
-  display.drawStr(3, 44, "BUILD   " __DATE__);
-  display.drawStr(3, 55, REPO_SLUG);
-  display.drawStr(3, 63, "HOLD OK = OTA");
+  display.drawStr(125 - display.getStrWidth(buf), 10, buf);
+
+  display.drawHLine(0, 13, 128);
+
+  for (int row = 0; row < NOTICE_ROWS; row++) {
+
+    const char* text = hlLegalLine(aboutTop + row);
+
+    if (text == nullptr) {
+      break;
+    }
+
+    display.drawStr(3, 23 + row * 10, text);
+  }
+
+  if (aboutTop > 0) {
+    display.drawStr(118, 21, "^");
+  }
+
+  if (aboutTop + NOTICE_ROWS < lines) {
+    display.drawStr(118, 63, "v");
+  }
 
   display.sendBuffer();
 }
@@ -2222,4 +2200,850 @@ void drawOtaPage() {
   }
 
   display.sendBuffer();
+}
+
+// Channel monitor: thirteen bars, one per 2.4 GHz channel. The bar of the
+// channel being sampled is drawn as an outline so the sweep is visible as it
+// moves; every other bar is the count from the previous pass over that channel.
+// The scale is relative to the busiest channel, because absolute frame counts
+// depend on how many networks are around and would be unreadable otherwise.
+void drawChannelMonitorPage() {
+
+  char buf[16];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "CHANNEL MON");
+
+  if (cmPaused()) {
+
+    display.drawStr(125 - display.getStrWidth("PAUSED"), 9, "PAUSED");
+  }
+
+  else {
+
+    snprintf(buf, sizeof(buf), "%d/s", (int)cmFramesPerSecond());
+
+    display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+  }
+
+  display.drawHLine(0, 12, 128);
+
+  const int base = 52;   // bars grow upwards from here
+  const int top  = 20;   // tallest bar ends here
+
+  int maxv = cmSweepMax();
+
+  // A quiet band would otherwise scale a single frame to full height
+  if (maxv < 3) {
+    maxv = 3;
+  }
+
+  int now = cmCurrentChannel() - 1;
+
+  for (int i = 0; i < CM_CHANNELS; i++) {
+
+    int x = 5 + i * 9;
+
+    int v = cmFramesAt(i);
+
+    int h = (v * (base - top)) / maxv;
+
+    if (v > 0 && h < 1) {
+      h = 1;
+    }
+
+    if (i == now && !cmPaused()) {
+
+      // Growing bar under the sweep: outline, plus a dot while it is still empty
+      if (h > 0) {
+        display.drawFrame(x, base - h, 8, h);
+      }
+
+      else {
+        display.drawPixel(x + 4, base - 1);
+      }
+    }
+
+    else if (h > 0) {
+
+      display.drawBox(x, base - h, 8, h);
+    }
+  }
+
+  // Channel numbers along the bottom. 4x6 is the only size that fits at a 9 px
+// pitch, and two digits take 8 px of it, so only the odd channels are labelled:
+// "10" and "11" side by side would read as one number.
+  display.setFont(u8g2_font_4x6_tf);
+
+  for (int i = 0; i < CM_CHANNELS; i += 2) {
+
+    snprintf(buf, sizeof(buf), "%d", i + 1);
+
+    int w = display.getStrWidth(buf);
+
+    display.drawStr(5 + i * 9 + (8 - w) / 2, 62, buf);
+  }
+
+  display.sendBuffer();
+}
+
+// Wi-Fi analyzer: the waterfall. Channel 13 at the top, channel 1 at the
+// bottom, so the axis runs with frequency, and one column per completed sweep.
+// Each cell is 2 x 3 px and the level decides how many of the three rows are
+// lit - the panel is monochrome, so density has to be shown as coverage.
+void drawWifiAnalyzerPage() {
+
+  char buf[16];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "WIFI ANALYZER");
+
+  int busyCh = waBusyChannel();
+
+  if (busyCh > 0) {
+    snprintf(buf, sizeof(buf), "BUSY %d", busyCh);
+  }
+
+  else {
+    snprintf(buf, sizeof(buf), "----");
+  }
+
+  display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+
+  display.drawHLine(0, 12, 128);
+
+  const int x0    = 10;   // chart runs from here to the right edge
+  const int rowH  = 3;    // three pixels per channel
+  const int chartTop = 18;
+
+  // Row 0 is channel 13: frequency grows upwards on the panel
+  auto rowTop = [&](int channel) {
+    return chartTop + (WA_CHANNELS - channel) * rowH;
+  };
+
+  int cols = waFilled();
+
+  for (int c = 0; c < cols; c++) {
+
+    int x = x0 + c * 2;
+
+    for (int ch = 1; ch <= WA_CHANNELS; ch++) {
+
+      int level = waLevel(c, ch - 1);
+
+      int y = rowTop(ch);
+
+      for (int k = 0; k < level; k++) {
+        display.drawHLine(x, y + k, 2);
+      }
+    }
+  }
+
+  // Axis hints only: 4x6 labels on every row would collide, three are enough
+  display.setFont(u8g2_font_4x6_tf);
+
+  snprintf(buf, sizeof(buf), "%d", WA_CHANNELS);
+  display.drawStr(2, rowTop(WA_CHANNELS) + 4, buf);
+
+  display.drawStr(4, rowTop(7) + 4, "7");
+
+  display.drawStr(4, rowTop(1) + 4, "1");
+
+  display.sendBuffer();
+}
+
+#if HL_ENABLE_BT
+
+// BLE device label: the advertised name when there is one, otherwise the last
+// three address bytes. Plenty of devices never send a name, and an empty row
+// tells nobody anything.
+static void bleLabel(const BleDevice* d, char* out, size_t size) {
+
+  if (d == nullptr) {
+    snprintf(out, size, "?");
+    return;
+  }
+
+  if (d->name[0] != 0) {
+    snprintf(out, size, "%.13s", d->name);
+  }
+
+  else {
+    snprintf(out, size, "%02X%02X%02X", d->addr[3], d->addr[4], d->addr[5]);
+  }
+}
+
+void drawBleScanPage() {
+
+  char buf[24];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "BLE SCAN");
+
+  int count = bleVisibleCount();
+
+  snprintf(buf, sizeof(buf), "%d", count);
+
+  display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+
+  display.drawHLine(0, 12, 128);
+
+  if (count == 0) {
+
+    display.setFont(u8g2_font_5x7_tf);
+
+    display.drawStr(3, 30, "LISTENING");
+    display.drawStr(3, 44, "NO DEVICES YET");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  if (bleIndex >= count) {
+    bleIndex = count - 1;
+  }
+
+  if (bleTop > bleIndex) {
+    bleTop = bleIndex;
+  }
+
+  if (bleTop < bleIndex - (MENU_VISIBLE - 1)) {
+    bleTop = bleIndex - (MENU_VISIBLE - 1);
+  }
+
+  if (bleTop > count - MENU_VISIBLE) {
+    bleTop = count - MENU_VISIBLE;
+  }
+
+  if (bleTop < 0) {
+    bleTop = 0;
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  for (int row = 0; row < MENU_VISIBLE; row++) {
+
+    int idx = bleTop + row;
+
+    if (idx >= count) {
+      break;
+    }
+
+    const BleDevice* d = bleVisibleAt(idx);
+
+    if (d == nullptr) {
+      break;
+    }
+
+    int y = 24 + row * MENU_ROW_H;
+
+    if (idx == bleIndex) {
+
+      display.drawBox(1, y - 8, 126, 12);
+
+      display.setDrawColor(0);
+    }
+
+    bleLabel(d, buf, sizeof(buf));
+
+    display.drawStr(6, y, buf);
+
+    snprintf(buf, sizeof(buf), "%d", d->rssi);
+
+    display.drawStr(124 - display.getStrWidth(buf), y, buf);
+
+    display.setDrawColor(1);
+  }
+
+  if (bleTop > 0) {
+    display.drawStr(110, 63, "^");
+  }
+
+  if (bleTop + MENU_VISIBLE < count) {
+    display.drawStr(120, 63, "v");
+  }
+
+  display.sendBuffer();
+}
+
+// Device detail. Page 1 is identity and radio, page 2 is the payload the
+// device put in its advertisement - which is the only place a beacon's UUID or
+// a URL ever appears.
+void drawBleDevPage() {
+
+  char buf[40];
+
+  const BleDevice* d = bleByAddr(bleDevAddr);
+
+  if (!bleDevSet || d == nullptr) {
+
+    display.clearBuffer();
+
+    display.setFont(u8g2_font_6x10_tf);
+    display.drawStr(3, 9, "DEVICE");
+    display.drawHLine(0, 12, 128);
+
+    display.setFont(u8g2_font_5x7_tf);
+    display.drawStr(3, 30, "DEVICE GONE");
+    display.drawStr(3, 44, "BACK = LIST");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "DEVICE");
+
+  snprintf(buf, sizeof(buf), "%d/%d", bleDevPage + 1, 2);
+  display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+
+  display.drawHLine(0, 12, 128);
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  if (bleDevPage == 0) {
+
+    snprintf(buf, sizeof(buf), "NAME %.12s", d->name[0] ? d->name : "-");
+    display.drawStr(3, 23, buf);
+
+    btAddrText(d->addr, buf);
+    snprintf(buf, sizeof(buf), "ADDR %s", buf);
+    display.drawStr(3, 33, buf);
+
+    snprintf(buf, sizeof(buf), "TYPE %s %s", d->addrType ? "RAND" : "PUBLIC",
+             d->connectable ? "CONN" : "NOCON");
+    display.drawStr(3, 43, buf);
+
+    if (d->hasTx) {
+      snprintf(buf, sizeof(buf), "RSSI %d TX %d", d->rssi, d->txPower);
+    }
+
+    else {
+      snprintf(buf, sizeof(buf), "RSSI %d", d->rssi);
+    }
+
+    display.drawStr(3, 53, buf);
+
+    snprintf(buf, sizeof(buf), "SEEN %u ADV %s", (unsigned)d->seen,
+             bleAdvTypeText(d->advType));
+    display.drawStr(3, 63, buf);
+  }
+
+  else if (d->beacon == BLE_BC_IBEACON) {
+
+    snprintf(buf, sizeof(buf), "BEACON IBEACON");   // fixed label
+    display.drawStr(3, 23, buf);
+
+    // The UUID is 16 bytes; 8 per line keeps it inside 128 px
+    snprintf(buf, sizeof(buf), "%02X%02X%02X%02X%02X%02X%02X%02X",
+             d->uuid[0], d->uuid[1], d->uuid[2], d->uuid[3],
+             d->uuid[4], d->uuid[5], d->uuid[6], d->uuid[7]);
+    display.drawStr(3, 33, buf);
+
+    snprintf(buf, sizeof(buf), "%02X%02X%02X%02X%02X%02X%02X%02X",
+             d->uuid[8], d->uuid[9], d->uuid[10], d->uuid[11],
+             d->uuid[12], d->uuid[13], d->uuid[14], d->uuid[15]);
+    display.drawStr(3, 43, buf);
+
+    snprintf(buf, sizeof(buf), "MAJOR %u  MINOR %u", d->major, d->minor);
+    display.drawStr(3, 53, buf);
+
+    display.drawStr(3, 63, "APPLE 4C:00");
+  }
+
+  else if (d->beacon == BLE_BC_EDDY_URL) {
+
+    snprintf(buf, sizeof(buf), "BEACON EDDY-URL");
+    display.drawStr(3, 23, buf);
+
+    // A URL is the payload worth reading, so it gets two lines of it
+    display.drawStr(3, 35, d->url);
+
+    int len = (int)strlen(d->url);
+
+    if (len > 24) {
+      display.drawStr(3, 45, d->url + 24);
+    }
+
+    snprintf(buf, sizeof(buf), "RSSI %d", d->rssi);
+    display.drawStr(3, 63, buf);
+  }
+
+  else {
+
+    if (d->beacon != BLE_BC_NONE) {
+      snprintf(buf, sizeof(buf), "BEACON %s", bleBeaconText(d->beacon));
+    }
+
+    else {
+      snprintf(buf, sizeof(buf), "BEACON NONE");
+    }
+
+    display.drawStr(3, 23, buf);
+
+    snprintf(buf, sizeof(buf), "FLAGS %02X", d->flags);
+    display.drawStr(3, 33, buf);
+
+    snprintf(buf, sizeof(buf), "SERVICES %u", d->svcCount);
+    display.drawStr(3, 43, buf);
+
+    if (d->hasMfg) {
+      snprintf(buf, sizeof(buf), "MFG %02X%02X", d->mfgOui[0], d->mfgOui[1]);
+    }
+
+    else {
+      snprintf(buf, sizeof(buf), "MFG -");
+    }
+
+    display.drawStr(3, 53, buf);
+
+    snprintf(buf, sizeof(buf), "ADV %s", bleAdvTypeText(d->advType));
+    display.drawStr(3, 63, buf);
+  }
+
+  display.sendBuffer();
+}
+
+// Explorer: everything the table holds, most advertisements first. A phone that
+// has been around all afternoon is at the top; the thing that chirped once and
+// left is at the bottom.
+void drawBleExplorerPage() {
+
+  char buf[24];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "EXPLORER");
+
+  int count = bleKnownCount();
+
+  snprintf(buf, sizeof(buf), "%d", count);
+
+  display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+
+  display.drawHLine(0, 12, 128);
+
+  if (count == 0) {
+
+    display.setFont(u8g2_font_5x7_tf);
+
+    display.drawStr(3, 30, "NOTHING SEEN");
+    display.drawStr(3, 44, "OPEN BLE SCAN");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  if (bleIndex >= count) {
+    bleIndex = count - 1;
+  }
+
+  if (bleTop > bleIndex) {
+    bleTop = bleIndex;
+  }
+
+  if (bleTop < bleIndex - (MENU_VISIBLE - 1)) {
+    bleTop = bleIndex - (MENU_VISIBLE - 1);
+  }
+
+  if (bleTop > count - MENU_VISIBLE) {
+    bleTop = count - MENU_VISIBLE;
+  }
+
+  if (bleTop < 0) {
+    bleTop = 0;
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  for (int row = 0; row < MENU_VISIBLE; row++) {
+
+    int idx = bleTop + row;
+
+    if (idx >= count) {
+      break;
+    }
+
+    const BleDevice* d = bleKnownAt(idx);
+
+    if (d == nullptr) {
+      break;
+    }
+
+    int y = 24 + row * MENU_ROW_H;
+
+    if (idx == bleIndex) {
+
+      display.drawBox(1, y - 8, 126, 12);
+
+      display.setDrawColor(0);
+    }
+
+    bleLabel(d, buf, sizeof(buf));
+
+    display.drawStr(6, y, buf);
+
+    // Advertisement count, and whether it is still around
+    snprintf(buf, sizeof(buf), "x%u%s", (unsigned)d->seen,
+             (millis() - d->lastSeen <= BLE_VISIBLE_MS) ? "" : "?");
+
+    display.drawStr(124 - display.getStrWidth(buf), y, buf);
+
+    display.setDrawColor(1);
+  }
+
+  display.sendBuffer();
+}
+
+// Beacon lab: only devices whose advertisement decoded as a beacon. iBeacon
+// store tags, Eddystone URL tags, AltBeacon - whatever is around, with the
+// payload one OK press away.
+void drawBleBeaconPage() {
+
+  char buf[24];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "BEACON LAB");
+
+  int count = bleBeaconCount();
+
+  snprintf(buf, sizeof(buf), "%d", count);
+
+  display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+
+  display.drawHLine(0, 12, 128);
+
+  if (count == 0) {
+
+    display.setFont(u8g2_font_5x7_tf);
+
+    display.drawStr(3, 30, "NO BEACONS");
+    display.drawStr(3, 44, "IBEACON / EDDYSTONE");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  if (bleIndex >= count) {
+    bleIndex = count - 1;
+  }
+
+  if (bleTop > bleIndex) {
+    bleTop = bleIndex;
+  }
+
+  if (bleTop < bleIndex - (MENU_VISIBLE - 1)) {
+    bleTop = bleIndex - (MENU_VISIBLE - 1);
+  }
+
+  if (bleTop > count - MENU_VISIBLE) {
+    bleTop = count - MENU_VISIBLE;
+  }
+
+  if (bleTop < 0) {
+    bleTop = 0;
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  for (int row = 0; row < MENU_VISIBLE; row++) {
+
+    int idx = bleTop + row;
+
+    if (idx >= count) {
+      break;
+    }
+
+    const BleDevice* d = bleBeaconAt(idx);
+
+    if (d == nullptr) {
+      break;
+    }
+
+    int y = 24 + row * MENU_ROW_H;
+
+    if (idx == bleIndex) {
+
+      display.drawBox(1, y - 8, 126, 12);
+
+      display.setDrawColor(0);
+    }
+
+    display.drawStr(6, y, bleBeaconText(d->beacon));
+
+    snprintf(buf, sizeof(buf), "%02X%02X", d->addr[4], d->addr[5]);
+
+    display.drawStr(124 - display.getStrWidth(buf), y, buf);
+
+    display.setDrawColor(1);
+  }
+
+  display.sendBuffer();
+}
+
+// Signal page: RSSI of one device, sampled twice a second. The scale is fixed
+// at -40 .. -100 dBm rather than auto-scaled, otherwise a walk across the room
+// would look like a flat line: without a fixed axis every graph looks dramatic.
+void drawBleSignalPage() {
+
+  char buf[24];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "BLE RSSI");
+
+  const BleDevice* d = blePinned();
+
+  if (d != nullptr) {
+
+    snprintf(buf, sizeof(buf), "%d", d->rssi);
+
+    display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+  }
+
+  display.drawHLine(0, 12, 128);
+
+  if (d == nullptr) {
+
+    display.setFont(u8g2_font_5x7_tf);
+
+    display.drawStr(3, 30, "NO DEVICE PINNED");
+    display.drawStr(3, 44, "OPEN BLE SCAN");
+    display.drawStr(3, 58, "OK ON A DEVICE");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  const int top = 22;      // -40 dBm
+  const int bottom = 52;   // -100 dBm
+  const int x0 = 3;
+
+  // Reference lines at -40, -70 and -100
+  display.drawHLine(x0, top, 122);
+  display.drawHLine(x0, (top + bottom) / 2, 122);
+  display.drawHLine(x0, bottom, 122);
+
+  int len = bleHistLen();
+
+  int prevX = 0;
+  int prevY = 0;
+
+  for (int i = 0; i < len; i++) {
+
+    int rssi = bleHistAt(i);
+
+    if (rssi < -100) {
+      rssi = -100;
+    }
+
+    if (rssi > -40) {
+      rssi = -40;
+    }
+
+    int x = x0 + i * 2;
+    int y = top + ((rssi + 40) * (bottom - top)) / -60;
+
+    // A gap in the history means the device was not heard: no line there
+    if (i > 0) {
+      display.drawLine(prevX, prevY, x, y);
+    }
+
+    else {
+      display.drawPixel(x, y);
+    }
+
+    prevX = x;
+    prevY = y;
+  }
+
+  // Empty right side: keep the baseline visible so the frame does not look broken
+  if (len * 2 < 122) {
+    display.drawHLine(x0 + len * 2, bottom, 122 - len * 2);
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  bleLabel(d, buf, sizeof(buf));
+
+  display.drawStr(3, 63, buf);
+
+  if (!blePinAlive()) {
+    display.drawStr(96, 63, "LOST");
+  }
+
+  display.sendBuffer();
+}
+
+// Classic inquiry. This is the other radio: no advertisement, no payload, just
+// address, name, class of device and RSSI - what a device answers when asked
+// who is around.
+void drawBtClassicPage() {
+
+  char buf[24];
+
+  display.clearBuffer();
+
+  display.setFont(u8g2_font_6x10_tf);
+
+  display.drawStr(3, 9, "BT CLASSIC");
+
+  if (btClassicRunning()) {
+    display.drawStr(125 - display.getStrWidth("SCAN.."), 9, "SCAN..");
+  }
+
+  else {
+    snprintf(buf, sizeof(buf), "%d", btClassicCount());
+    display.drawStr(125 - display.getStrWidth(buf), 9, buf);
+  }
+
+  display.drawHLine(0, 12, 128);
+
+  int count = btClassicCount();
+
+  if (count == 0) {
+
+    display.setFont(u8g2_font_5x7_tf);
+
+    if (btClassicRunning()) {
+      display.drawStr(3, 30, "INQUIRY RUNNING");
+      display.drawStr(3, 44, "ABOUT 10 SECONDS");
+    }
+
+    else {
+      display.drawStr(3, 30, "NO DEVICES");
+      display.drawStr(3, 44, "OK = SCAN AGAIN");
+    }
+
+    display.drawStr(3, 60, "BACK = MENU");
+
+    display.sendBuffer();
+
+    return;
+  }
+
+  if (btIndex >= count) {
+    btIndex = count - 1;
+  }
+
+  if (btTop > btIndex) {
+    btTop = btIndex;
+  }
+
+  if (btTop < btIndex - (MENU_VISIBLE - 1)) {
+    btTop = btIndex - (MENU_VISIBLE - 1);
+  }
+
+  if (btTop > count - MENU_VISIBLE) {
+    btTop = count - MENU_VISIBLE;
+  }
+
+  if (btTop < 0) {
+    btTop = 0;
+  }
+
+  display.setFont(u8g2_font_5x7_tf);
+
+  for (int row = 0; row < MENU_VISIBLE; row++) {
+
+    int idx = btTop + row;
+
+    if (idx >= count) {
+      break;
+    }
+
+    const BtDevice* d = btClassicAt(idx);
+
+    if (d == nullptr) {
+      break;
+    }
+
+    int y = 24 + row * MENU_ROW_H;
+
+    if (idx == btIndex) {
+
+      display.drawBox(1, y - 8, 126, 12);
+
+      display.setDrawColor(0);
+    }
+
+    if (d->name[0] != 0) {
+      snprintf(buf, sizeof(buf), "%.13s", d->name);
+    }
+
+    else {
+      snprintf(buf, sizeof(buf), "%02X%02X%02X", d->bda[3], d->bda[4], d->bda[5]);
+    }
+
+    display.drawStr(6, y, buf);
+
+    // Class of device is what tells a headset from a phone when both are unnamed
+    display.drawStr(72, y, btClassText(d->cod));
+
+    snprintf(buf, sizeof(buf), "%d", d->rssi);
+
+    display.drawStr(124 - display.getStrWidth(buf), y, buf);
+
+    display.setDrawColor(1);
+  }
+
+  display.sendBuffer();
+}
+
+#endif
+
+// ----------------------------------------------------------
+// App mounting
+//
+// The one entry point the menu uses for registry owned screens. Page first, then
+// the loader: gotoPage(APP_PAGE) stops every front end because APP_PAGE belongs
+// to no radio family, which leaves hlAppMount() free to reserve exactly what the
+// app asked for and call its enter() against a quiet radio.
+// ----------------------------------------------------------
+bool openApp(const char* appId) {
+
+  const hl_app_t* app = hlAppFind(appId);
+
+  if (app == nullptr) {
+
+    Serial.printf("[app] unknown or incompatible: %s\n",
+                  appId != nullptr ? appId : "?");
+
+    return false;
+  }
+
+  gotoPage(APP_PAGE);
+
+  if (!hlAppMount(app)) {
+
+    gotoPage(MENU_PAGE);   // refused: never leave the user on a blank screen
+
+    return false;
+  }
+
+  return true;
 }

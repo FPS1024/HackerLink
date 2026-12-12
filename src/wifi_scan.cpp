@@ -142,7 +142,7 @@ void wifiScanPoll() {
 
     // Keep the list fresh while it is on screen. Only refresh on the list page:
     // reordering under the cursor on the detail page would be confusing.
-    if (currentPage == WIFI_SCAN_PAGE && wifiScanAgeMs() > 20000) {
+    if (hlAppIs("wifi.scan") && wifiScanAgeMs() > 20000) {
       wifiScanRestart();
     }
 

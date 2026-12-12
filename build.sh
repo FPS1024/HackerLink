@@ -14,9 +14,16 @@ cd "$(dirname "$0")"
 
 BOARD="${1:-4m}"
 
+# Bluedroid (BLE + classic) costs about 730 KB of flash, which does not fit the
+# 1.9 MB app slot of the 4 MB table - the image lands at 102%. The small profile
+# therefore compiles the Bluetooth screens out via HL_ENABLE_BT; the menu keeps
+# its five rows and they open the placeholder screen instead.
+EXTRA=()
+
 case "$BOARD" in
   4m)
     FQBN="${FQBN:-esp32:esp32:esp32:PartitionScheme=min_spiffs}"
+    EXTRA=(--build-property "compiler.cpp.extra_flags=-DHL_ENABLE_BT=0")
     ;;
   16m)
     FQBN="${FQBN:-esp32:esp32:esp32:PartitionScheme=app3M_fat9M_16MB,FlashSize=16M}"
@@ -53,7 +60,7 @@ echo "fqbn   $FQBN"
 echo "output $OUT/HackerLink.ino.bin"
 echo
 
-arduino-cli compile --fqbn "$FQBN" --output-dir "$OUT" .
+arduino-cli compile --fqbn "$FQBN" "${EXTRA[@]}" --output-dir "$OUT" .
 
 echo
 ls -l "$OUT/HackerLink.ino.bin"
