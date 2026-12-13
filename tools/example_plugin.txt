@@ -1,0 +1,10 @@
+id=hello.world
+title=Hello World
+version=1
+kind=detail
+line=This is a declarative plugin.
+line=It is data, not code.
+line=Edit this file, run:
+line=  python3 tools/hlpkg.py tools/example_plugin.txt build/hello.hlp
+line=then upload build/hello.hlp
+line=on the Plugins page.

@@ -172,6 +172,10 @@ bool cmPaused() {
   return paused;
 }
 
+bool cmRunning() {
+  return running;
+}
+
 void cmTogglePause() {
 
   paused = !paused;

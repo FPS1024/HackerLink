@@ -22,10 +22,12 @@ static void appEnter(void) {
 
   // Same order the legacy page dispatch used: free the other front ends first,
   // then start the scan.
-  rawDisarm();
+  radioIdle();
   apInfoStop();
   cmLeave();
   waLeave();
+  probeLeave();
+  watchLeave();
 
   wifiScanEnter();
 
@@ -46,7 +48,7 @@ static void openInfo(void) {
     return;
   }
 
-  rawDisarm();
+  radioIdle();
 
   apInfoPage = 0;
   apInfoStart(ap);

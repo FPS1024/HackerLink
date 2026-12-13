@@ -20,7 +20,7 @@ static uint8_t s_view = VIEW_LIST;
 
 static void appEnter(void) {
 
-  rawDisarm();
+  radioIdle();
   btClassicLeave();
 
   bleScanEnter();
@@ -56,7 +56,7 @@ static int8_t appKey(uint8_t key) {
 
     if (key == HL_KEY_UP || key == HL_KEY_DOWN) {
 
-      bleDevPage = (bleDevPage + 1) % 2;
+      bleDevPage = (bleDevPage + 1) % 4;
 
       return HL_KEY_HANDLED;
     }

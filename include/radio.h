@@ -17,6 +17,11 @@ void radioEnterPacketRx();
 void radioEnterOokRx();
 void radioEnterOokTx();
 
+// Stop the sub-GHz front end and mark it idle. rawDisarm() alone detaches the
+// ISR but leaves radioMode pointing at the old mode, which would make the
+// activity ABI (and its LED) report a radio that is no longer running.
+void radioIdle();
+
 // Polling, called from loop()
 void pollPackets();
 void updateRadio();

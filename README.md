@@ -4,7 +4,7 @@ Handheld sub-GHz tool built on an ESP32, a 128x64 SSD1306 OLED and a CC1101
 transceiver. It records OOK waveforms from remote controls (garage doors,
 e-bikes, bells, gates) as one continuous burst and replays them verbatim.
 
-Firmware version: **2.7.1**
+Firmware version: **3.0.0**
 
 **Before building, install the three dependencies** - see
 [Required libraries](#required-libraries): U8g2 (SSD1306 OLED),
@@ -44,10 +44,15 @@ HackerLink/
 │   ├── mod_subghz.h      Sub-GHz entry table
 │   ├── hl_app.h          application ABI: descriptor, keys, radio, caps
 │   ├── hl_registry.h     loader: mount, key/time dispatch, self test
+│   ├── hl_radio.h        radio activity ABI: 0 none, 1 Wi-Fi, 2 BT, ...
+│   ├── hl_led.h          one activity LED per radio, PSP-style
+│   ├── hl_plugin.h       declarative plugin package and loader (16 MB)
+│   ├── plugin_server.h   AP upload endpoint for plugin packages
 │   ├── hl_ui.h           presentation ABI: scene descriptors, backend contract
 │   ├── legal.h           notice of use, compiled into the image
 │   ├── mod_ble.h         Bluetooth entry table
 │   ├── ble_scan.h        scan engine, device table, advertisement parser
+│   ├── ble_gatt.h        GATT client: service/characteristic enumeration
 │   ├── bt_classic.h      BR/EDR inquiry through the Bluedroid GAP layer
 │   ├── mod_wifi.h        Wi-Fi entry table
 │   ├── mod_nfc.h         NFC / RFID entry table (stubs)
@@ -56,6 +61,10 @@ HackerLink/
 │   ├── storage.h         NVS persistence, record add/delete
 │   ├── wifi_scan.h       access point scanner (async, sorted by RSSI)
 │   ├── ap_info.h         raw beacon parser: ciphers, PMF, HT, vendor IEs
+│   ├── wifi_audit.h      scan results graded: open/WEP/WPS/hidden/twin
+│   ├── wifi_probe.h      probe-request sniffer and client table
+│   ├── wifi_watch.h      deauth / disassoc monitor and rolling rate
+│   ├── oui.h             MAC prefix to vendor name, and the random bit
 │   ├── chan_mon.h        channel 1-13 frame counts, bar chart
 │   ├── wifi_analyzer.h   the same counts over time, waterfall
 │   ├── wifi_ap.h         access point mode: credentials, switch, join payload
@@ -73,25 +82,40 @@ HackerLink/
     ├── hl_registry.cpp   registry table, ABI checks, radio arbitration
     ├── hl_ui.cpp         scene dispatch, degrade to text, backend self test
     ├── hl_ui_stock.cpp   reference backend: 128x64 mono, U8g2
+    ├── hl_radio.cpp      which radio is actually in use, as a mask/id
+    ├── hl_led.cpp        per-radio activity LEDs from that mask
+    ├── hl_plugin.cpp     FATFS scan, package verify, generic plugin app
+    ├── plugin_server.cpp AP install page: upload, list, remove
+    ├── app_plugins.cpp   Install / Manage screen
     ├── legal.cpp         the notice text and its fingerprint
     ├── app_sysinfo.cpp   System Info as an app
     ├── app_monitor.cpp   sub-GHz Signal Monitor as an app
     ├── app_wifiscan.cpp  Network Scanner (list, network, beacon dump)
+    ├── app_wifiaudit.cpp Security Audit (graded list, findings)
+    ├── app_wifiprobe.cpp Client Radar (probe senders, sought SSIDs)
+    ├── app_wifiwatch.cpp Intrusion Watch (deauth/disassoc sources)
     ├── app_wifiap.cpp    Access Point (switch, join QR)
     ├── app_chanmon.cpp   Channel Monitor
     ├── app_wifianalyzer.cpp  Wi-Fi Analyzer
     ├── app_blescan.cpp   BLE Scanner (list, device, signal)
     ├── app_bleexplorer.cpp   Device Explorer
     ├── app_beacon.cpp    Beacon Lab
+    ├── app_bleapple.cpp  Apple Nearby (Continuity subtype, read only)
     ├── app_signal.cpp    BLE Signal Monitor
     ├── app_classic.cpp   Classic Scanner
+    ├── app_blegatt.cpp   GATT Explorer (connect, enumerate, disconnect)
     ├── mod_ble.cpp
-    ├── ble_scan.cpp      scan task, merge callback, beacon decode
+    ├── ble_scan.cpp      scan task, merge callback, beacon/Continuity decode
+    ├── ble_gatt.cpp      client lifecycle, UUID formatting, item table
     ├── bt_classic.cpp    inquiry, class-of-device table
     ├── mod_wifi.cpp
     ├── mod_nfc.cpp
+    ├── oui.cpp           MAC vendor table
     ├── wifi_scan.cpp
     ├── ap_info.cpp
+    ├── wifi_audit.cpp    risk grading and twin detection
+    ├── wifi_probe.cpp    hop, parse probe requests, merge client table
+    ├── wifi_watch.cpp    hop, count deauth/disassoc, rolling window
     ├── chan_mon.cpp      hop, count, one bar per channel
     ├── wifi_analyzer.cpp hop, count, quantise, push a waterfall column
     ├── wifi_ap.cpp       credentials in NVS, softAP, idle timeout
@@ -180,7 +204,31 @@ whole problem.
   things: a beacon every 100 ms shows as a dashed streak, a channel that only
   wakes up for a microwave shows as a short block. OK clears the history, since
   after moving the board the old streaks are just stale.
-* **BLE scanner**: one scan engine feeds four screens. `BLEDevice::init()` puts
+* **Security audit**: the scanner's list graded instead of sorted by signal.
+  Open, WEP, WPS-enabled, hidden and same-SSID-with-weaker-security access points
+  are flagged, in that order of consequence, and the detail page says what the
+  bits mean and what to do about them. **Nothing is probed**: it rides the same
+  asynchronous sweep as the Network Scanner and derives every flag from the
+  `wifi_ap_record_t` the scan already carries (auth mode, WPS bit, cipher suits)
+  plus the SSID comparison. A second BSSID carrying the same SSID with weaker
+  security is marked `TWIN?` — a repeater normally copies the security mode, an
+  evil twin has no key to copy.
+* **Client radar**: a passive probe-request sniffer. The radio hops channels
+  1-13 and parses management frames whose subtype is 4, keeping the source MAC,
+  RSSI, channel and the SSID elements the client is asking for. The list is
+  strongest first; the detail page names the vendor from a small OUI table,
+  shows the probe count and up to four sought SSIDs, and marks an empty-SSID
+  probe as `ANY`. A locally administered address is labelled `RANDOM`, because
+  that is what a phone with MAC randomisation looks like.
+* **Intrusion watch**: the defensive half of the deauth story. It counts
+  deauthentication (subtype 12) and disassociation (subtype 10) frames over a
+  rolling ten-second window, groups them by transmitter, and grades the
+  window `CLEAR`, `WATCH` or `ALERT`. The detail page shows the 802.11 reason
+  code in words and the last victim; a broadcast destination is marked
+  `BROADCAST TO ALL`, which is what a deauth flood looks like. Nothing is
+  transmitted and nothing is blocked - this is a detector, not a defence
+  mechanism.
+* **BLE scanner**: one scan engine feeds every BLE screen. `BLEDevice::init()` puts
   Bluedroid up, the advertisements arrive in a callback that copies what it
   needs into a fixed table under a critical section, and the scan itself runs in
   its own task — `BLEScan::start()` blocks until the window ends, which would
@@ -199,13 +247,56 @@ whole problem.
   stopped answering. The beacon lab filters to advertisements that decoded as a
   beacon and decodes them: iBeacon proximity UUID / major / minor, Eddystone-URL
   into a readable address, Eddystone-UID and TLM by name, AltBeacon detected by
-  its `BE AC` marker. The detail view has two pages — identity and radio, then
-  the payload, which is the only place a UUID or a URL ever appears.
+  its `BE AC` marker. The detail view has four pages: identity and radio, the
+  decoded payload (the only place a UUID or URL appears), then the raw
+  advertisement bytes in two 32-byte halves. The hex pages are eight bytes per
+  line, because that is what fits at 5x7, and they are the escape hatch for
+  anything the fixed parser does not understand.
+* **Apple Nearby**: the passive answer to the AirPods / Apple TV popup. Apple
+  advertises with manufacturer ID `0x004C` and a one-byte Continuity subtype
+  (AirDrop, AirPods, AirPlay — which is where an Apple TV or HomePod shows up —
+  Handoff, hotspot, Find My, nearby-info); this page lists the visible ones,
+  strongest first, with the subtype name and the raw bytes. It only decodes what the device is already broadcasting: nothing
+  is spoofed, advertised or connected, so the board can say "AirPods are near"
+  without making anyone's phone show a dialog.
+* **GATT explorer**: the one Bluetooth screen that connects. The list is the
+  scan table filtered to connectable devices; OK stops the scan, connects for
+  up to five seconds, copies the service and characteristic tree into a flat
+  list, disconnects and resumes scanning. Services are prefixed `S`, characters
+  `C`, and the right column is the compact property string (`R` read, `W`
+  write, `w` write-without-response, `N` notify, `I` indicate, `B` broadcast).
+  Nothing is read, written or subscribed: the connection exists only long
+  enough to take the snapshot.
 * **BLE signal monitor**: one device pinned from its detail page, RSSI sampled
   twice a second into a 60-sample graph on a fixed −40 … −100 dBm axis. Fixed,
   not auto-scaled: with a moving axis every graph looks dramatic and none of them
   mean anything. `LOST` appears when the device stops answering while the line
   keeps what it heard.
+* **Radio activity ABI**: `hlRadioActiveMask()` answers "which front end is
+  actually in use", not "which one did this screen ask for". The ids are fixed:
+  `0` none, `1` Wi-Fi, `2` Bluetooth, `3` Sub-GHz, `4` IR and `5` NFC reserved
+  for modules that do not exist yet. The mask is built from the modules' own
+  running flags (`wifiScanRunning`, `cmRunning`, `waRunning`, `probeRunning`,
+  `watchRunning`, `apRunning`, `bleScanRunning`, `btClassicRunning`,
+  `gattBusy`, `radioMode`, `rawArmed`), so it follows real work and not a
+  menu label. `hlRadioActiveId()` returns one id, or 0 when everything is
+  idle; `hlRadioConflict()` says when two bits are set at once.
+* **Activity LEDs**: `hlLedPoll()` maps that mask onto one LED per radio, the
+  way the PSP lights the Memory Stick LED while the card is being read. The
+  pins are `LED_PIN_WIFI`, `LED_PIN_BT`, `LED_PIN_SUBGHZ`, `LED_PIN_IR` and
+  `LED_PIN_NFC` in `config.h`; `-1` means "not fitted", which is the default,
+  so the feature costs one comparison until hardware is wired. Only a mask
+  change touches a pin.
+* **Declarative plugins**: the 16 MB profile mounts the 9.9 MB FATFS
+  partition, scans `/plugins`, and verifies each `.hlp` package's `HLPK`
+  header and SHA-256 before showing it. A plugin is *data*: an id, a title and
+  up to 16 text lines rendered through the scene ABI by one generic app. It
+  cannot execute native code, so there is no loader, no relocation and no
+  MMU problem. Plugins appear under `Plugins` in the main menu; `Install /
+  Manage` raises the access point and serves an upload page on port 8081.
+  Leaving the page stops the server and drops the AP, as every Wi-Fi screen
+  does. See [Declarative plugins](#declarative-plugins) for the package
+  format and install flow.
 * **System Info as a booklet**: four pages turned with UP / DOWN, same frame and
   page counter on each. *Hardware* (board, chip model, cores and clock, **chip
   flash size vs how much the partition table maps**, PSRAM, MAC), *Flash* (image
@@ -267,8 +358,13 @@ HACKERLINK
 |   |                    Classic Scanner  (live: BR/EDR inquiry)
 |   |                    Device Explorer  (everything seen this session)
 |   |                    Beacon Lab       (iBeacon / Eddystone, decoded)
+|   |                    Apple Nearby     (AirPods / Apple TV / Find My, read only)
 |   |                    Signal Monitor   (RSSI of one device over time)
+|   |                    GATT Explorer    (connect, list services/chars, disconnect)
 |   |-- Wi-Fi ---------- Network Scanner  (live, with per-AP detail and beacon view)
+|                        Security Audit   (open/WEP/WPS/hidden/twin, graded)
+|                        Client Radar     (probe requests: who is looking for what)
+|                        Intrusion Watch  (deauth / disassoc rate and sources)
 |                        Access Point     (live: this board as an access point)
 |                        Channel Monitor  (live: frames per channel, bar chart)
 |                        Wi-Fi Analyzer   (live: the same counts over time)
@@ -276,6 +372,8 @@ HACKERLINK
 |                        Tag Emulator / Saved Tags        (stubs)
 |-- Signal Monitor ----- cross-module live view (RSSI, edges, frames, packets)
 |-- Device Manager ----- per-radio counters for everything found or saved
+|-- Plugins ------------ Install / Manage  (AP upload page, 16 MB only)
+|                        <installed plugin titles, one per entry>
 |-- System Info
 `-- About -------------- long press OK opens the OTA update page
 ```
@@ -350,14 +448,19 @@ twice by two different mechanisms:
 | App id | Menu | Views |
 |---|---|---|
 | `wifi.scan` | Wi-Fi -> Network Scanner | list, network, beacon dump |
+| `wifi.audit` | Wi-Fi -> Security Audit | graded list, findings |
+| `wifi.probe` | Wi-Fi -> Client Radar | list, client |
+| `wifi.watch` | Wi-Fi -> Intrusion Watch | list, source |
 | `wifi.ap` | Wi-Fi -> Access Point | switch, join QR |
 | `wifi.chanmon` | Wi-Fi -> Channel Monitor | bars |
 | `wifi.analyzer` | Wi-Fi -> Wi-Fi Analyzer | waterfall |
-| `bt.blescan` | Bluetooth -> BLE Scanner | list, device, signal |
+| `bt.blescan` | Bluetooth -> BLE Scanner | list, device (4 pages), signal |
 | `bt.classic` | Bluetooth -> Classic Scanner | inquiry |
-| `bt.explorer` | Bluetooth -> Device Explorer | list, device, signal |
-| `bt.beacon` | Bluetooth -> Beacon Lab | list, payload |
+| `bt.explorer` | Bluetooth -> Device Explorer | list, device (4 pages), signal |
+| `bt.beacon` | Bluetooth -> Beacon Lab | list, payload, raw |
+| `bt.apple` | Bluetooth -> Apple Nearby | list, identity, raw |
 | `bt.signal` | Bluetooth -> Signal Monitor | graph of the pinned device |
+| `bt.gatt` | Bluetooth -> GATT Explorer | devices, connecting, services |
 | `core.sysinfo` | System Info | four page booklet |
 | `subghz.monitor` | Signal Monitor / Sub-GHz | bars |
 
@@ -432,6 +535,141 @@ Migrated so far: the whole menu tree (`drawScrollingMenu` -> `HL_SC_MENU`). The
 remaining pages still draw themselves; they move one scene kind at a time, and
 the stock backend is the reference for what each one has to look like.
 
+## Radio activity ABI and LEDs
+
+There are two different questions, and they have two different answers:
+
+* `hl_app_t.radio` is what a **screen asked for**. It is a bitmask
+  (`HL_RADIO_WIFI`, `HL_RADIO_BT`, `HL_RADIO_SUBGHZ`) and the loader uses it to
+  release every other front end before `enter()`.
+* `hlRadioActiveMask()` is what is **actually running**. It is built from the
+  modules' own flags and is what a scheduler, a log or an LED should follow.
+
+The numeric ids are a wire format (plugins, LED backends, logs), so they are
+append-only:
+
+| Id | Radio | Source of truth |
+|---|---|---|
+| 0 | none | mask is 0 |
+| 1 | Wi-Fi | `wifiScanRunning`, `apInfoRunning`, `cmRunning`, `waRunning`, `probeRunning`, `watchRunning`, `apRunning` |
+| 2 | Bluetooth | `bleScanRunning`, `btClassicRunning`, `gattBusy` |
+| 3 | Sub-GHz | `rawArmed`, OOK RX/TX, a sub-GHz legacy page, or a mounted app declaring `HL_RADIO_SUBGHZ` |
+| 4 | IR | reserved; no module yet |
+| 5 | NFC | reserved; no module yet |
+
+```c
+uint32_t hlRadioActiveMask(void);   // bits by id
+uint8_t  hlRadioActiveId(void);     // 0, or the lowest active id
+bool     hlRadioActive(uint8_t id);
+bool     hlRadioConflict(void);     // more than one bit set
+const char* hlRadioIdText(uint8_t id);
+```
+
+`hlRadioActiveId()` returns `0` when nothing is in use, `1` for Wi-Fi, `2` for
+Bluetooth, and so on. A conflict (a bug, not a mode) returns the lowest id and
+sets `hlRadioConflict()`; the mask still has both bits.
+
+**LEDs.** `hlLedPoll()` runs once per `loop()` and compares the mask with the
+last one. It touches a pin only on a change, which is the whole policy: the
+Wi-Fi LED is on while Wi-Fi is doing something, off when it is idle. Wiring is
+in `include/config.h`:
+
+```c
+#define LED_PIN_WIFI    -1   // -1 = not fitted
+#define LED_PIN_BT      -1
+#define LED_PIN_SUBGHZ  -1
+#define LED_PIN_IR      -1
+#define LED_PIN_NFC     -1
+#define LED_ACTIVE_HIGH 1
+```
+
+With every pin at `-1` the module is a no-op. Set the pins for the LEDs you
+actually fit; active-low boards set `LED_ACTIVE_HIGH` to 0. The ids match the
+radio ids, so a future IR or NFC module only has to add its predicate to
+`hlRadioActiveMask()` and its pin to the table.
+
+## Declarative plugins
+
+Plugins are available on the **16 MB profile only**: that partition table has a
+9.9 MB FATFS partition (`ffat`), which the 4 MB table does not. `build.sh 4m`
+compiles them out with `-DHL_ENABLE_PLUGINS=0`.
+
+A plugin is data, not code. The installed package is a manifest with an id,
+title and up to 16 text lines; one generic app renders those lines through the
+scene ABI. There is no native loader, no relocation and no MMU problem, and a
+plugin cannot break the ABI checks the registry already performs.
+
+### Package format
+
+Little endian:
+
+| Offset | Size | Content |
+|---|---|---|
+| 0 | 4 | `"HLPK"` |
+| 4 | 2 | format, currently `1` |
+| 6 | 2 | header length, currently `48` |
+| 8 | 4 | payload length |
+| 12 | 32 | SHA-256 of the payload |
+| 44 | 4 | reserved, zero |
+| 48 | ... | UTF-8 manifest |
+
+Manifest, one `key=value` per line:
+
+```
+id=hello.world
+title=Hello World
+version=1
+kind=detail
+line=This is a declarative plugin.
+line=It is data, not code.
+```
+
+`id` must start with a lowercase letter and contain only `a-z`, `0-9`, `.`,
+`_` and `-` (max 23 characters). `kind` is `detail` or `notice`. `line` may
+appear up to 16 times. Unknown keys are ignored, so the manifest can grow
+without breaking older firmware.
+
+Build a package with the stdlib-only helper:
+
+```sh
+python3 tools/hlpkg.py tools/example_plugin.txt build/hello.hlp
+```
+
+### Install flow
+
+1. Main menu → **Plugins → Install / Manage**. The board raises its access
+   point and shows `SSID`, `PASS` and `URL 192.168.4.1:8081`.
+2. Join that network from a phone or laptop.
+3. Open `http://192.168.4.1:8081/plugins` and upload the `.hlp` file.
+4. The device writes `/plugins/.upload.tmp`, parses the `HLPK` header, verifies
+   the SHA-256, renames it to `/plugins/<id>.hlp`, and rebuilds the plugin list.
+5. BACK leaves the page and drops the access point. The plugin appears under
+   **Plugins** in the main menu.
+
+The page also serves `GET /plugins/list` (one line per plugin) and accepts
+`POST /plugins/remove` with an `id` field. The installer is designed around the
+same access point as OTA, so no station-mode download or internet access is
+required yet.
+
+### Filesystem layout
+
+```
+/ffat/
+└── plugins/
+    ├── hello.world.hlp
+    └── <id>.hlp
+```
+
+The FATFS is formatted on first boot if it cannot be mounted. The installer
+touches only `/plugins`; the running firmware, NVS records and OTA slots are
+untouched. Installed plugins are limited to 8 at once and a package payload is
+limited to 4 KB.
+
+The SHA-256 protects against corruption, not against a hostile package: there
+is no signature yet and the access point is the only trust boundary. That is
+the same model as the existing OTA endpoint, and it is called out in the
+Limitations section.
+
 ## Notice of use
 
 The full statement is [`DISCLAIMER.md`](DISCLAIMER.md): what the firmware provides
@@ -467,11 +705,20 @@ hash exists - the pointer to the long version has to survive in the binary too.
 | Page | UP / DOWN | OK | BACK |
 |---|---|---|---|
 | Menu | move | enter | back (up one level) |
+| Plugins | move | open plugin or Install / Manage | back to the main menu |
+| Install / Manage | - | reload the plugin directory | back (stops the server and AP) |
+| Installed plugin | page (UP / DOWN or OK) | next page | back to the plugin list |
 | Signal Monitor / Capture | - | clear history | back |
 | Placeholder (stub) | - | - | back |
 | Saved Frames | select | short: replay, long: delete | short: back, long: rename |
 | TX Settings | move | change value | back |
 | Wi-Fi Scanner | move | open access point | back |
+| Security Audit | move | open findings | back to the list |
+| Security Audit findings | flip page | - | back to the list |
+| Client Radar | move | open client | back |
+| Client detail | flip page | - | back to the list |
+| Intrusion Watch | move | open source | back |
+| Intrusion source | - | clear counters and return | back to the list |
 | Access point | previous / next AP | open beacon view | back to the list |
 | Beacon view | flip page | re-sniff | back to the access point |
 | Access Point (switch) | show join QR (only while on) | start / stop | back |
@@ -479,11 +726,15 @@ hash exists - the pointer to the long version has to survive in the binary too.
 | Channel Monitor | - | freeze / resume the sweep | back |
 | Wi-Fi Analyzer | - | clear the history | back |
 | BLE Scanner | move | open device | back |
-| BLE device | flip page | graph its RSSI | back |
+| BLE device | flip page (4) | graph its RSSI | back |
 | Device Explorer | move | open device | back |
 | Beacon Lab | move | open the payload | back |
+| Apple Nearby | move | open device | back |
+| Apple device | flip page (3) | - | back to the list |
 | BLE Signal | - | restart the graph | back |
 | Classic Scanner | move | scan again | back |
+| GATT Explorer | move | connect / enumerate | back to the list |
+| GATT results | move | reconnect | back to the devices |
 | System Info | page back / forward | next page | back |
 | About | - | - (long press: OTA update) | back |
 | OTA update | - | - | back (cancels the access point) |
@@ -501,6 +752,8 @@ installed through the Arduino IDE.
 
 No Bluetooth library has to be installed: `BLEDevice`, `BLEScan` and the
 `esp_gap_bt_api` used by the classic inquiry all ship with the ESP32 core.
+The plugin loader uses `FFat`, `WebServer` and the core's `SHA256Builder`; all
+three are part of the same board package, so they are not extra installs.
 
 The QR encoder (**qrcodegen** by Project Nayuki, MIT) is vendored as
 `src/qrcodegen.cpp` + `src/qrcodegen.hpp`, so it does not have to be installed
@@ -550,20 +803,22 @@ is generated at runtime.
 2. Board: `ESP32 Dev Module`, flash size 4 MB, PSRAM disabled.
 3. **Flash Size and Partition Scheme — pick them together.**
    OTA needs a table with two app slots, so the scheme has to have OTA in its
-   name. The firmware is ~1.27 MB:
+   name. The 4 MB image is ~1.31 MB, the 16 MB image ~2.1 MB:
 
    | Board flash | Flash Size | Partition Scheme | Slot | Used |
    |---|---|---|---|---|
-   | 4 MB | `4MB (32Mb)` | `Minimal SPIFFS (1.9MB APP with OTA)` | 1.875 MB | 64 % |
-   | 16 MB | `16MB (128Mb)` | `16M Flash (3MB APP/9.9MB FATFS)` | 3 MB | 40 % |
+   | 4 MB | `4MB (32Mb)` | `Minimal SPIFFS (1.9MB APP with OTA)` | 1.875 MB | 66 % |
+   | 16 MB | `16MB (128Mb)` | `16M Flash (3MB APP/9.9MB FATFS)` | 3 MB | 67 % |
 
-   **Bluetooth needs the 16 MB profile.** Bluedroid (BLE + classic) adds about
-   730 KB, which puts the image at 2.0 MB - over the 1.9 MB slot of the 4 MB
-   table. `./build.sh 4m` therefore passes `-DHL_ENABLE_BT=0` and builds the
-   sub-GHz and Wi-Fi features only (1.28 MB, 65%); the Bluetooth menu keeps its
-   five rows and they open the placeholder screen. Building by hand, either pass
-   `--build-property "compiler.cpp.extra_flags=-DHL_ENABLE_BT=0"` or set
-   `HL_ENABLE_BT` to 0 in `include/config.h`.
+   **Bluetooth and plugins need the 16 MB profile.** Bluedroid (BLE + classic)
+   adds about 730 KB, which puts the image over the 1.9 MB slot of the 4 MB
+   table, and the 4 MB table has no FATFS partition for plugins. `./build.sh 4m`
+   therefore passes `-DHL_ENABLE_BT=0 -DHL_ENABLE_PLUGINS=0` and builds the
+   sub-GHz and Wi-Fi features only. The Bluetooth menu keeps its seven rows and
+   they open the placeholder screen; the main menu omits `Plugins`. Building by
+   hand, pass
+   `--build-property "compiler.cpp.extra_flags=-DHL_ENABLE_BT=0 -DHL_ENABLE_PLUGINS=0"`
+   or set both switches to 0 in `include/config.h`.
 
    `Default 4MB with spiffs` technically has two slots as well, but only 1.25 MB
    each - the image barely fits and the next feature breaks it. On a 16 MB board
@@ -675,9 +930,28 @@ to be re-recorded.
   authentication beyond the WPA2 key, so anyone who can join can flash the
   board. While the OTA page is open the idle shutdown is suspended, so remember
   to leave the page when the upload is done.
-* Bluetooth is receive only: advertisements and inquiry responses are listened
-  to, nothing is advertised, paired or connected, so GATT services and
-  characteristics cannot be enumerated.
+* Bluetooth is receive only except for GATT Explorer: advertisements and
+  inquiry responses are listened to, and nothing is advertised or paired. GATT
+  Explorer opens one short connection on request to enumerate services and
+  characteristics, then disconnects; it never reads, writes or subscribes to a
+  characteristic. Every other Bluetooth screen still sees advertisements only.
+* Apple Nearby decodes Apple Continuity advertisements; it does not emit them.
+  The board cannot make a phone show an AirPods or Apple TV dialog. The subtype
+  names a family, not a model: `AIRPLAY` covers an Apple TV, a HomePod and a
+  third-party AirPlay speaker equally.
+* Client Radar sees a probe request, not a person. Modern phones rotate their
+  MAC address, so the same phone can appear as several `RANDOM` entries, and a
+  directed SSID is a network the phone remembers, not necessarily one it is
+  connected to.
+* The security audit is a heuristic, not a verdict. `TWIN?` means two BSSIDs
+  advertise the same SSID with different security strengths; a misconfigured
+  mesh can produce the same picture, and a determined rogue AP can copy the
+  security mode and avoid the flag.
+* Intrusion Watch counts frames, not intent. A normal access point deauthing a
+  client that left produces the same frame an attacker would; the rolling rate
+  and the reason code are what separate background noise from a flood. It also
+  reports, never blocks: the ESP32 cannot transmit a management frame that
+  would stop the attack.
 * An advertisement is all the BLE screens ever see, and it is at most 31 bytes
   of payload (255 with extended advertising, which hardly anything uses). A
   device that keeps its name out of the advertisement stays unnamed here.
@@ -704,3 +978,24 @@ to be re-recorded.
   floor for a phone camera on a 0.96" panel. A longer SSID or password pushes it
   to version 4, where the modules drop to 1 px and scanning becomes unreliable;
   the credentials are sized (9 + 8 characters) to stay on version 3.
+* Declarative plugins are text only. They can show a title and up to 16 lines;
+  they cannot drive a radio, send a request or change settings. That vocabulary
+  is the next layer, and it has to grow one allowed action at a time rather
+  than by letting a package supply code.
+* A plugin package is checked with SHA-256, not a signature. The hash catches a
+  truncated or corrupted upload; it does not prove who built the package. The
+  access point password is the only trust boundary, exactly as it is for OTA.
+  If packages are ever distributed over the internet, add an Ed25519 signature
+  and a compiled-in public key before trusting them.
+* Plugins are 16 MB only: 8 installed at once, 4 KB manifest payload each, on
+  the 9.9 MB FATFS partition. The 4 MB table has no FATFS partition and builds
+  the loader out.
+* `hlRadioActiveMask()` is only as truthful as the modules' running flags. A
+  module that forgets to clear its flag keeps the radio's LED lit; the ABI does
+  not try to infer activity from pin states. IR and NFC ids are reserved but
+  report nothing until a module exists.
+* The LEDs default to `-1` (not fitted). With no pins configured the module is
+  compiled and polled but writes nothing, so the radio ABI can be used on a
+  board without the LED hardware. The stock backend drives one GPIO per LED;
+  an addressable strip (WS2812 and friends) needs another backend behind the
+  same `hlLedSet()` / `hlLedPoll()` policy, not a different scheduler.

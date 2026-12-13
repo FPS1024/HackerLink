@@ -14,6 +14,9 @@
 
 const MenuEntry WIFI_ENTRIES[] = {
   { "Network Scanner",  APP_PAGE, MENU_COUNT, MFLAG_NONE, "wifi.scan" },
+  { "Security Audit",   APP_PAGE, MENU_COUNT, MFLAG_NONE, "wifi.audit" },
+  { "Client Radar",     APP_PAGE, MENU_COUNT, MFLAG_NONE, "wifi.probe" },
+  { "Intrusion Watch",  APP_PAGE, MENU_COUNT, MFLAG_NONE, "wifi.watch" },
   { "Access Point",     APP_PAGE, MENU_COUNT, MFLAG_NONE, "wifi.ap" },
   { "Channel Monitor",  APP_PAGE, MENU_COUNT, MFLAG_NONE, "wifi.chanmon" },
   { "Wi-Fi Analyzer",   APP_PAGE, MENU_COUNT, MFLAG_NONE, "wifi.analyzer" },

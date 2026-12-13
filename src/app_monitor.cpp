@@ -22,7 +22,7 @@ static void appEnter(void) {
 
 static void appLeave(void) {
 
-  rawDisarm();
+  radioIdle();
 
   // Leaving a live screen restores the default, as the legacy page dispatch did.
   captureEnabled = true;

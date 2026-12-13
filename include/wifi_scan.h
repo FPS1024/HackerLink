@@ -22,6 +22,14 @@ struct ApRecord {
   uint8_t  channel;
   uint8_t  security;   // wifi_auth_mode_t
   bool     hidden;
+
+  // What the scan record carries beyond the Arduino convenience calls. These
+  // are what the security audit reads: the auth mode alone cannot tell WPS
+  // from a properly configured WPA2 network.
+  bool     wps;        // WPS enabled in the beacon/probe response
+  uint8_t  pairwise;   // wifi_cipher_type_t
+  uint8_t  group;      // wifi_cipher_type_t
+  uint8_t  bandwidth;  // wifi_bandwidth_t
 };
 
 const int AP_MAX = 24;
@@ -32,6 +40,11 @@ const ApRecord* apAt(int index);
 bool     wifiScanRunning();
 bool     wifiScanFailed();
 uint32_t wifiScanAgeMs();      // since the last completed scan
+
+// Increments once per completed sweep. Screens that derive their own view from
+// the scan results (the security audit) watch this instead of guessing from
+// wifiScanAgeMs(), which is a clock and not an event.
+uint32_t wifiScanGeneration();
 
 void wifiScanEnter();          // page entered: make sure the data is fresh
 void wifiScanLeave();          // page left: radio off, buffers released

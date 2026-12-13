@@ -22,6 +22,11 @@
 int hlAppCount(void);
 const hl_app_t* hlAppAt(int index);
 
+// Rebuild the runtime table: built-in apps followed by the descriptors the
+// plugin loader built from installed manifests. Called at boot and after an
+// install/remove; the built-in order is fixed, so menu positions do not move.
+void hlAppRegistryRebuild(void);
+
 // Lookup by id. Returns nullptr when unknown or when the ABI does not match.
 const hl_app_t* hlAppFind(const char* id);
 

@@ -11,10 +11,12 @@
 
 static void appEnter(void) {
 
-  rawDisarm();
+  radioIdle();
   apInfoStop();
   wifiScanLeave();
   cmLeave();
+  probeLeave();
+  watchLeave();
 
   waEnter();
 }

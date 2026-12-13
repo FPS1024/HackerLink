@@ -65,7 +65,7 @@
 // This file holds no mutable state, only constants and the display object.
 // ==========================================================
 
-#define FW_VERSION "2.7.1"
+#define FW_VERSION "3.0.0"
 
 // System Info is paged; add a page by extending the switch in drawSystemInfo()
 #define SYSINFO_PAGES 4
@@ -204,6 +204,34 @@ inline const unsigned long OTA_ENVELOPE_BYTES = 256;
 #ifndef HL_ENABLE_BT
 #define HL_ENABLE_BT 1
 #endif
+
+// ---- Radio activity LEDs ----
+// One LED per radio, lit while that front end is actually in use (the same
+// rule the PSP uses for the Memory Stick light). Set a pin to -1 for "not
+// fitted"; the default build fits none, so this costs nothing until wired.
+//
+// The ids match hl_radio_id_t: 1 Wi-Fi, 2 Bluetooth, 3 Sub-GHz, 4 IR, 5 NFC.
+#ifndef HL_ENABLE_LED
+#define HL_ENABLE_LED 1
+#endif
+
+#define LED_ACTIVE_HIGH 1
+
+#define LED_PIN_WIFI    -1
+#define LED_PIN_BT      -1
+#define LED_PIN_SUBGHZ  -1
+#define LED_PIN_IR      -1
+#define LED_PIN_NFC     -1
+
+// ---- Declarative plugins ----
+// Plugins live on the FATFS partition and are only built into the 16 MB
+// profile (the 4 MB table has no FATFS partition). build.sh 4m passes
+// -DHL_ENABLE_PLUGINS=0.
+#ifndef HL_ENABLE_PLUGINS
+#define HL_ENABLE_PLUGINS 1
+#endif
+
+inline const uint16_t PLUGIN_PORT = 8081;
 
 // ---- Presentation backend selection ----
 // 1 = the stock U8g2 renderer for the 128x64 monochrome panel (src/hl_ui_stock.cpp).

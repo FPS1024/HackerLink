@@ -24,6 +24,10 @@ void cmPoll();                // call from loop()
 bool cmPaused();
 void cmTogglePause();
 
+// True while the monitor owns the Wi-Fi front end (paused still owns it: the
+// radio is on, only the counting stops). Used by the radio activity ABI.
+bool cmRunning();
+
 int      cmFramesAt(int index);   // frames in the bar of channel index+1
 int      cmSweepMax();            // tallest bar of the current picture
 int      cmCurrentChannel();      // 1-13, the one being sampled right now

@@ -16,7 +16,7 @@
 
 static void appEnter(void) {
 
-  rawDisarm();
+  radioIdle();
   btClassicLeave();
 
   bleScanEnter();

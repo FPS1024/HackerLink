@@ -102,7 +102,7 @@ void gotoPage(Page page) {
     case TX_SET_PAGE:
     case LABEL_PAGE:
     case FRAME_DELETE_PAGE:
-      rawDisarm();
+      radioIdle();
       break;
 
     case LISTENING_PAGE:
@@ -124,7 +124,7 @@ void gotoPage(Page page) {
 #endif
 
     case OTA_PAGE:
-      rawDisarm();       // one radio at a time
+      radioIdle();       // one radio at a time
       apInfoStop();
       wifiScanLeave();
       otaEnter();
@@ -133,7 +133,7 @@ void gotoPage(Page page) {
     case MENU_PAGE:
       // Leaving a live screen always restores the default: store what you hear
       captureEnabled = true;
-      rawDisarm();
+      radioIdle();
       break;
 
     default:
@@ -191,7 +191,7 @@ void handleButton(int key) {
   if (currentPage == OOK_RX_PAGE) {
 
     if (key == 2) {
-      rawDisarm();
+      radioIdle();
       gotoPage(MENU_PAGE);
     }
 
@@ -2401,7 +2401,7 @@ void drawBleScanPage() {
 
     display.setFont(u8g2_font_5x7_tf);
 
-    display.drawStr(3, 30, "LISTENING");
+    display.drawStr(3, 30, bleScanRunning() ? "LISTENING" : "SCAN NOT RUNNING");
     display.drawStr(3, 44, "NO DEVICES YET");
 
     display.sendBuffer();
@@ -2477,8 +2477,9 @@ void drawBleScanPage() {
 }
 
 // Device detail. Page 1 is identity and radio, page 2 is the payload the
-// device put in its advertisement - which is the only place a beacon's UUID or
-// a URL ever appears.
+// device put in its advertisement, and pages 3-4 are the raw bytes: eight per
+// line, thirty-two per page. The raw pages are the only place a service data
+// field the decoder does not understand is still readable.
 void drawBleDevPage() {
 
   char buf[40];
@@ -2508,12 +2509,74 @@ void drawBleDevPage() {
 
   display.drawStr(3, 9, "DEVICE");
 
-  snprintf(buf, sizeof(buf), "%d/%d", bleDevPage + 1, 2);
+  snprintf(buf, sizeof(buf), "%d/4", bleDevPage + 1);
   display.drawStr(125 - display.getStrWidth(buf), 9, buf);
 
   display.drawHLine(0, 12, 128);
 
   display.setFont(u8g2_font_5x7_tf);
+
+  if (bleDevPage >= 2) {
+
+    // Raw AD payload, eight bytes per line, two pages of thirty-two. This is
+    // the part the parser did not interpret: manufacturer specifics, service
+    // data, Apple Continuity subtypes, anything the fixed fields above drop.
+    int first = (bleDevPage == 2) ? 0 : 32;
+
+    if (d->rawLen == 0) {
+
+      display.drawStr(3, 30, "NO RAW PAYLOAD");
+      display.drawStr(3, 44, "DEVICE SENT NAME ONLY");
+
+      display.sendBuffer();
+
+      return;
+    }
+
+    if (first >= d->rawLen) {
+
+      display.drawStr(3, 30, "NO MORE BYTES");
+      display.sendBuffer();
+
+      return;
+    }
+
+    snprintf(buf, sizeof(buf), "RAW %u B  %u-%u",
+             (unsigned)d->rawLen,
+             (unsigned)first,
+             (unsigned)((first + 31 < d->rawLen) ? first + 31 : d->rawLen - 1));
+
+    display.drawStr(3, 23, buf);
+
+    for (int line = 0; line < 4; line++) {
+
+      int pos = first + line * 8;
+
+      if (pos >= d->rawLen) {
+        break;
+      }
+
+      int n = d->rawLen - pos;
+
+      if (n > 8) {
+        n = 8;
+      }
+
+      int used = 0;
+
+      for (int i = 0; i < n; i++) {
+
+        used += snprintf(buf + used, sizeof(buf) - used, "%02X%s",
+                         d->raw[pos + i], (i + 1 < n) ? " " : "");
+      }
+
+      display.drawStr(3, 33 + line * 10, buf);
+    }
+
+    display.sendBuffer();
+
+    return;
+  }
 
   if (bleDevPage == 0) {
 

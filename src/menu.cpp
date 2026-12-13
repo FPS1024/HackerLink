@@ -11,9 +11,45 @@ static const MenuEntry MAIN_ENTRIES[] = {
   { "Wireless",       PAGE_NONE,           MENU_WIRELESS, MFLAG_NONE },
   { "Signal Monitor", APP_PAGE,            MENU_COUNT,    MFLAG_NONE, "subghz.monitor" },
   { "Device Manager", DEVICE_MANAGER_PAGE, MENU_COUNT,    MFLAG_NONE },
+#if HL_ENABLE_PLUGINS
+  { "Plugins",        PAGE_NONE,           MENU_PLUGINS,  MFLAG_NONE },
+#endif
   { "System Info",    APP_PAGE,            MENU_COUNT,    MFLAG_NONE, "core.sysinfo" },
   { "About",          ABOUT_PAGE,          MENU_COUNT,    MFLAG_NONE },
 };
+
+#if HL_ENABLE_PLUGINS
+
+// The installed plugins are a directory, not a compile-time list. Rebuilt at
+// every menuTable(MENU_PLUGINS) call, so an install or a remove shows up the
+// next time the menu is opened without any cache to invalidate.
+static MenuEntry pluginEntries[HL_PLUGIN_MAX + 1];
+
+static int buildPluginEntries() {
+
+  int n = 0;
+
+  pluginEntries[n++] = {
+    "Install / Manage", APP_PAGE, MENU_COUNT, MFLAG_NONE, "core.plugins"
+  };
+
+  for (int i = 0; i < hlPluginCount() && n < HL_PLUGIN_MAX + 1; i++) {
+
+    const hl_plugin_t* p = hlPluginAt(i);
+
+    if (p == nullptr) {
+      continue;
+    }
+
+    pluginEntries[n++] = {
+      p->title, APP_PAGE, MENU_COUNT, MFLAG_NONE, p->id
+    };
+  }
+
+  return n;
+}
+
+#endif  // HL_ENABLE_PLUGINS
 
 static const MenuEntry WIRELESS_ENTRIES[] = {
   { "Sub-GHz",     PAGE_NONE, MENU_SUBGHZ, MFLAG_NONE },
@@ -50,6 +86,16 @@ const MenuEntry* menuTable(MenuId id, int& count) {
       count = NFC_COUNT;
       return NFC_ENTRIES;
 
+#if HL_ENABLE_PLUGINS
+    case MENU_PLUGINS:
+      // Lazy: the FATFS partition is mounted the first time this menu is
+      // opened, not at boot. Boot then has the full heap for Wi-Fi and
+      // Bluetooth, and a board without the 16 MB partition never pays for it.
+      hlPluginsInit();
+      count = buildPluginEntries();
+      return pluginEntries;
+#endif
+
     default:
       break;
   }
@@ -68,6 +114,7 @@ const char* menuTitle(MenuId id) {
     case MENU_BT:       return "BLUETOOTH";
     case MENU_WIFI:     return "WI-FI";
     case MENU_NFC:      return "NFC / RFID";
+    case MENU_PLUGINS:  return "PLUGINS";
     default:            return "";
   }
 }
@@ -76,6 +123,9 @@ const char* menuTitle(MenuId id) {
 MenuId menuParent(MenuId id) {
 
   switch (id) {
+
+    case MENU_PLUGINS:
+      return MENU_MAIN;
 
     case MENU_WIRELESS:
     case MENU_SUBGHZ:

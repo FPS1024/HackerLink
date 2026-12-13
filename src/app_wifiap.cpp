@@ -20,11 +20,13 @@ static uint8_t s_view = VIEW_SWITCH;
 
 static void appEnter(void) {
 
-  rawDisarm();
+  radioIdle();
   apInfoStop();
   wifiScanLeave();
   cmLeave();
   waLeave();
+  probeLeave();
+  watchLeave();
 
   s_view = VIEW_SWITCH;
 }

@@ -179,6 +179,10 @@ void waLeave() {
   WiFi.mode(WIFI_OFF);
 }
 
+bool waRunning() {
+  return running;
+}
+
 void waReset() {
 
   for (int c = 0; c < WA_COLS; c++) {

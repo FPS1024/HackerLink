@@ -23,7 +23,7 @@ EXTRA=()
 case "$BOARD" in
   4m)
     FQBN="${FQBN:-esp32:esp32:esp32:PartitionScheme=min_spiffs}"
-    EXTRA=(--build-property "compiler.cpp.extra_flags=-DHL_ENABLE_BT=0")
+    EXTRA=(--build-property "compiler.cpp.extra_flags=-DHL_ENABLE_BT=0 -DHL_ENABLE_PLUGINS=0")
     ;;
   16m)
     FQBN="${FQBN:-esp32:esp32:esp32:PartitionScheme=app3M_fat9M_16MB,FlashSize=16M}"

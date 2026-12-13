@@ -24,39 +24,95 @@
 extern const hl_app_t hl_app_sysinfo;
 extern const hl_app_t hl_app_monitor;
 extern const hl_app_t hl_app_wifiscan;
+extern const hl_app_t hl_app_wifiaudit;
+extern const hl_app_t hl_app_wifiprobe;
+extern const hl_app_t hl_app_wifiwatch;
 extern const hl_app_t hl_app_wifiap;
 extern const hl_app_t hl_app_chanmon;
 extern const hl_app_t hl_app_wifianalyzer;
+
+#if HL_ENABLE_PLUGINS
+extern const hl_app_t hl_app_plugins;
+#endif
 
 #if HL_ENABLE_BT
 extern const hl_app_t hl_app_blescan;
 extern const hl_app_t hl_app_bleexplorer;
 extern const hl_app_t hl_app_beacon;
+extern const hl_app_t hl_app_bleapple;
+extern const hl_app_t hl_app_applesim;
 extern const hl_app_t hl_app_signal;
 extern const hl_app_t hl_app_classic;
+extern const hl_app_t hl_app_blegatt;
 #endif
 
-static const hl_app_t* const s_apps[] = {
+// Built-in order is the menu order and must stay stable. Installed plugins are
+// appended after these at runtime, which is why the table is no longer const:
+// the array itself lives in RAM, the descriptors still live in flash.
+static const hl_app_t* const BUILTIN_APPS[] = {
   &hl_app_sysinfo,
   &hl_app_monitor,
 
   &hl_app_wifiscan,
+  &hl_app_wifiaudit,
+  &hl_app_wifiprobe,
+  &hl_app_wifiwatch,
   &hl_app_wifiap,
   &hl_app_chanmon,
   &hl_app_wifianalyzer,
+
+#if HL_ENABLE_PLUGINS
+  &hl_app_plugins,
+#endif
 
 #if HL_ENABLE_BT
   &hl_app_blescan,
   &hl_app_bleexplorer,
   &hl_app_beacon,
+  &hl_app_bleapple,
+  &hl_app_applesim,
   &hl_app_signal,
   &hl_app_classic,
+  &hl_app_blegatt,
 #endif
 };
 
-static const int s_appCount = (int)(sizeof(s_apps) / sizeof(s_apps[0]));
+static const int BUILTIN_COUNT =
+  (int)(sizeof(BUILTIN_APPS) / sizeof(BUILTIN_APPS[0]));
+
+// Headroom for the plugin loader. 48 leaves room for every built-in plus a
+// full plugin directory many times over; the array is pointers, so the cost is
+// a few hundred bytes of RAM.
+static const int HL_APP_MAX = 48;
+
+static const hl_app_t* s_apps[HL_APP_MAX];
+static int s_appCount = 0;
 
 static const hl_app_t* s_active = nullptr;
+
+static void addApp(const hl_app_t* app) {
+
+  if (app == nullptr || s_appCount >= HL_APP_MAX) {
+    return;
+  }
+
+  s_apps[s_appCount++] = app;
+}
+
+void hlAppRegistryRebuild(void) {
+
+  s_appCount = 0;
+
+  for (int i = 0; i < BUILTIN_COUNT; i++) {
+    addApp(BUILTIN_APPS[i]);
+  }
+
+#if HL_ENABLE_PLUGINS
+  for (int i = 0; i < hlPluginAppCount(); i++) {
+    addApp(hlPluginAppAt(i));
+  }
+#endif
+}
 
 // ----------------------------------------------------------
 // ABI validation
@@ -113,6 +169,8 @@ static void releaseRadios(uint8_t keep) {
     apInfoStop();
     cmLeave();
     waLeave();
+    probeLeave();
+    watchLeave();
     otaLeave();   // stops the upload server before the interface goes away
     apModeStop();
   }
@@ -125,7 +183,7 @@ static void releaseRadios(uint8_t keep) {
 #endif
 
   if ((keep & HL_RADIO_SUBGHZ) == 0) {
-    rawDisarm();
+    radioIdle();
   }
 }
 
@@ -156,10 +214,18 @@ const char* hlRadioText(uint8_t mask) {
 
 int hlAppCount(void) {
 
+  if (s_appCount == 0) {
+    hlAppRegistryRebuild();
+  }
+
   return s_appCount;
 }
 
 const hl_app_t* hlAppAt(int index) {
+
+  if (s_appCount == 0) {
+    hlAppRegistryRebuild();
+  }
 
   if (index < 0 || index >= s_appCount) {
     return nullptr;
@@ -172,6 +238,10 @@ const hl_app_t* hlAppFind(const char* id) {
 
   if (id == nullptr) {
     return nullptr;
+  }
+
+  if (s_appCount == 0) {
+    hlAppRegistryRebuild();
   }
 
   for (int i = 0; i < s_appCount; i++) {

@@ -3,8 +3,9 @@
 
 #include "../include/menu.h"
 
-// Bluetooth module. Only the menu skeleton exists so far: every entry lands on
-// the shared placeholder screen until the ESP32 BT stack is wired in here.
+// Bluetooth module entry table. Every row names a registered app; builds with
+// HL_ENABLE_BT=0 keep the same rows but point them at the shared placeholder,
+// because there is no Bluetooth stack behind them.
 extern const MenuEntry BT_ENTRIES[];
 extern const int       BT_COUNT;
 

@@ -31,6 +31,15 @@ void setup() {
 
   drawSplash();
 
+  hlLedInit();
+
+  // Built-ins only at boot. The plugin loader mounts FATFS lazily, the first
+  // time the Plugins menu is opened, so a plugin partition that is slow to
+  // mount (or missing) cannot delay or crowd out Wi-Fi / Bluetooth startup.
+  hlAppRegistryRebuild();
+
+  Serial.printf("[boot] heap before radio: %u\n", (unsigned)ESP.getFreeHeap());
+
   loadCaptureLog();
   loadBand();          // must run before loadBursts(), legacy records take this band
   loadBursts();
@@ -70,6 +79,10 @@ void loop() {
   hlAppLoop();
 
   pollButtons();
+
+  // One LED per radio, following what the module flags say is actually in use.
+  // Cheap: it only touches a pin when the mask changes.
+  hlLedPoll();
 
   if (splashActive) {
     return;

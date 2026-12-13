@@ -32,6 +32,8 @@ static int knownOrder[BLE_MAX];
 static int knownCount = 0;
 static int bcnOrder[BLE_MAX];
 static int bcnCount = 0;
+static int ctOrder[BLE_MAX];
+static int ctCount = 0;
 
 static portMUX_TYPE bleMux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -166,6 +168,28 @@ static void parsePayload(const uint8_t* p, int len, BleDevice& out) {
 
         out.beacon = BLE_BC_ALTBEACON;
       }
+
+      // Apple Continuity. The byte after Apple's company ID names what the
+      // advertisement is for. This is the same family the "AirPods popup"
+      // spam abuses; here it is only read, so the screen can say what is
+      // actually nearby.
+      if (d[0] == 0x4C && d[1] == 0x00 && dlen >= 3) {
+
+        switch (d[2]) {
+
+          case 0x05: out.continuity = BLE_CT_AIRDROP;  break;
+          case 0x07: out.continuity = BLE_CT_AIRPODS;  break;
+          case 0x09:
+          case 0x0A: out.continuity = BLE_CT_APPLETV;  break;
+          case 0x0C: out.continuity = BLE_CT_HANDOFF;  break;
+          case 0x0D:
+          case 0x0E: out.continuity = BLE_CT_HOTSPOT;  break;
+          case 0x0F:
+          case 0x10: out.continuity = BLE_CT_NEARBY;   break;
+          case 0x12: out.continuity = BLE_CT_FINDMY;   break;
+          default:   break;
+        }
+      }
     }
 
     else if (type == 0x16 && dlen >= 3) {
@@ -270,6 +294,10 @@ static void mergeAdvert(const BleDevice& in) {
     d.txPower = in.txPower;
   }
 
+  if (in.continuity != BLE_CT_NONE) {
+    d.continuity = in.continuity;
+  }
+
   // Beacon fields only when this advertisement actually carried them, so a
   // later scan response without the payload does not wipe the decode
   if (in.beacon != BLE_BC_NONE) {
@@ -284,6 +312,15 @@ static void mergeAdvert(const BleDevice& in) {
       memcpy(d.url, in.url, sizeof(d.url));
       d.url[sizeof(d.url) - 1] = 0;
     }
+  }
+
+  // Keep the newest raw payload. The stack merges the advertisement and the
+  // scan response into one buffer, so this is the whole thing the device
+  // actually sent, not just the part the parser understood.
+  if (in.rawLen > 0) {
+
+    memcpy(d.raw, in.raw, in.rawLen);
+    d.rawLen = in.rawLen;
   }
 
   portEXIT_CRITICAL(&bleMux);
@@ -325,7 +362,28 @@ class BleAdvertCallback : public BLEAdvertisedDeviceCallbacks {
     }
 
     if (device.getPayloadLength() > 0) {
+
       parsePayload(device.getPayload(), (int)device.getPayloadLength(), in);
+
+      size_t rawLen = device.getPayloadLength();
+
+      if (rawLen > BLE_RAW_MAX) {
+        rawLen = BLE_RAW_MAX;
+      }
+
+      memcpy(in.raw, device.getPayload(), rawLen);
+      in.rawLen = (uint8_t)rawLen;
+    }
+
+    static bool firstAdvert = false;
+
+    if (!firstAdvert) {
+
+      firstAdvert = true;
+
+      Serial.printf("[ble] first advert %02X:%02X:%02X:%02X:%02X:%02X rssi=%d\n",
+                    in.addr[0], in.addr[1], in.addr[2],
+                    in.addr[3], in.addr[4], in.addr[5], in.rssi);
     }
 
     mergeAdvert(in);
@@ -342,6 +400,8 @@ static void bleScanTask(void* param) {
 
   (void)param;
 
+  bool loggedWindow = false;
+
   for (;;) {
 
     if (!scanning || scan == nullptr) {
@@ -353,7 +413,15 @@ static void bleScanTask(void* param) {
 
     // Blocks in this task for the length of the window, which is the whole
     // point of having it here instead of in loop()
-    scan->start(2, false);
+    BLEScanResults* results = scan->start(2, false);
+
+    if (!loggedWindow) {
+
+      loggedWindow = true;
+
+      Serial.printf("[ble] scan window done, results %d\n",
+                    results != nullptr ? results->getCount() : -1);
+    }
 
     vTaskDelay(pdMS_TO_TICKS(20));
   }
@@ -380,6 +448,8 @@ void bleInitStack() {
   scan->setWindow(99);
 
   stackUp = true;
+
+  Serial.printf("[ble] stack up, heap=%u\n", (unsigned)ESP.getFreeHeap());
 }
 
 void bleScanEnter() {
@@ -397,6 +467,8 @@ void bleScanEnter() {
     xTaskCreatePinnedToCore(
       bleScanTask, "ble_scan", 4096, nullptr, 1, &scanTaskHandle, 0);
   }
+
+  Serial.printf("[ble] scan enter, heap=%u\n", (unsigned)ESP.getFreeHeap());
 }
 
 void bleScanLeave() {
@@ -413,6 +485,11 @@ void bleScanLeave() {
 
   // The table is deliberately kept: Device Explorer is "everything seen this
   // session", and coming back should not empty it. bleScanRestart() clears it.
+  Serial.println("[ble] scan leave");
+}
+
+bool bleScanRunning() {
+  return scanning;
 }
 
 void bleScanRestart() {
@@ -426,6 +503,7 @@ void bleScanRestart() {
   visCount = 0;
   knownCount = 0;
   bcnCount = 0;
+  ctCount = 0;
 
   histLen = 0;
   pinSet = false;
@@ -447,6 +525,7 @@ void bleScanPoll() {
     visCount = 0;
     knownCount = 0;
     bcnCount = 0;
+    ctCount = 0;
 
     int count;
 
@@ -490,6 +569,18 @@ void bleScanPoll() {
         }
 
         visOrder[v] = i;
+
+        if (d.continuity != BLE_CT_NONE) {
+
+          int c = ctCount++;
+
+          while (c > 0 && devs[ctOrder[c - 1]].rssi < d.rssi) {
+            ctOrder[c] = ctOrder[c - 1];
+            c--;
+          }
+
+          ctOrder[c] = i;
+        }
       }
     }
   }
@@ -553,6 +644,19 @@ const BleDevice* bleBeaconAt(int i) {
   }
 
   return &devs[bcnOrder[i]];
+}
+
+int bleContinuityCount() {
+  return ctCount;
+}
+
+const BleDevice* bleContinuityAt(int i) {
+
+  if (i < 0 || i >= ctCount) {
+    return nullptr;
+  }
+
+  return &devs[ctOrder[i]];
 }
 
 const BleDevice* bleByAddr(const uint8_t* addr) {
@@ -630,6 +734,21 @@ const char* bleBeaconText(uint8_t kind) {
     case BLE_BC_EDDY_TLM:  return "EDDY-TLM";
     case BLE_BC_ALTBEACON: return "ALTBEACON";
     default:               return "-";
+  }
+}
+
+const char* bleContinuityText(uint8_t kind) {
+
+  switch (kind) {
+
+    case BLE_CT_AIRDROP:  return "AIRDROP";
+    case BLE_CT_AIRPODS:  return "AIRPODS";
+    case BLE_CT_APPLETV:  return "AIRPLAY";
+    case BLE_CT_HANDOFF:  return "HANDOFF";
+    case BLE_CT_HOTSPOT:  return "HOTSPOT";
+    case BLE_CT_NEARBY:   return "NEARBY";
+    case BLE_CT_FINDMY:   return "FIND MY";
+    default:              return "-";
   }
 }
 

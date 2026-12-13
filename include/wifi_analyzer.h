@@ -21,6 +21,9 @@ const int WA_LEVELS   = 4;    // 0 empty, 1-3 increasing density
 
 void waEnter();
 void waLeave();
+
+// True while the analyzer owns the Wi-Fi front end.
+bool waRunning();
 void waPoll();                // call from loop()
 void waReset();               // drop the history, keep sweeping
 

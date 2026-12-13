@@ -1,15 +1,17 @@
 #include "../include/app.h"
 
 // ==========================================================
-// Bluetooth: two radios, five screens.
+// Bluetooth: two radios, seven screens.
 //
-// BLE Scanner, Device Explorer, Beacon Lab and Signal Monitor all read the
-// same scan table (ble_scan.cpp) - start on one of them and the devices are
-// already there on the next. Classic Scanner is the other radio: a BR/EDR
-// inquiry through the Bluedroid GAP layer (bt_classic.cpp), which sees the
-// headsets, keyboards and car kits that never advertise over BLE.
+// BLE Scanner, Device Explorer, Beacon Lab, Apple Nearby and Signal Monitor
+// all read the same scan table (ble_scan.cpp) - start on one of them and the
+// devices are already there on the next. Classic Scanner is the other radio: a
+// BR/EDR inquiry through the Bluedroid GAP layer (bt_classic.cpp), which sees
+// the headsets, keyboards and car kits that never advertise over BLE.
 //
-// Nothing is transmitted: no advertising, no pairing, no connection.
+// GATT Explorer is the exception to the receive-only rule: it opens one short
+// connection on request, enumerates services, and disconnects before resuming
+// the scan. Nothing is advertised or paired, and nothing is read or written.
 // ==========================================================
 
 #if HL_ENABLE_BT
@@ -19,7 +21,10 @@ const MenuEntry BT_ENTRIES[] = {
   { "Classic Scanner",  APP_PAGE, MENU_COUNT, MFLAG_NONE, "bt.classic" },
   { "Device Explorer",  APP_PAGE, MENU_COUNT, MFLAG_NONE, "bt.explorer" },
   { "Beacon Lab",       APP_PAGE, MENU_COUNT, MFLAG_NONE, "bt.beacon" },
+  { "Apple Nearby",     APP_PAGE, MENU_COUNT, MFLAG_NONE, "bt.apple" },
+  { "Apple Sim",        APP_PAGE, MENU_COUNT, MFLAG_NONE, "bt.applesim" },
   { "Signal Monitor",   APP_PAGE, MENU_COUNT, MFLAG_NONE, "bt.signal" },
+  { "GATT Explorer",    APP_PAGE, MENU_COUNT, MFLAG_NONE, "bt.gatt" },
 };
 
 #else
@@ -31,7 +36,10 @@ const MenuEntry BT_ENTRIES[] = {
   { "Classic Scanner",  PLACEHOLDER_PAGE, MENU_COUNT, MFLAG_NONE },
   { "Device Explorer",  PLACEHOLDER_PAGE, MENU_COUNT, MFLAG_NONE },
   { "Beacon Lab",       PLACEHOLDER_PAGE, MENU_COUNT, MFLAG_NONE },
+  { "Apple Nearby",     PLACEHOLDER_PAGE, MENU_COUNT, MFLAG_NONE },
+  { "Apple Sim",        PLACEHOLDER_PAGE, MENU_COUNT, MFLAG_NONE },
   { "Signal Monitor",   PLACEHOLDER_PAGE, MENU_COUNT, MFLAG_NONE },
+  { "GATT Explorer",    PLACEHOLDER_PAGE, MENU_COUNT, MFLAG_NONE },
 };
 
 #endif

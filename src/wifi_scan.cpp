@@ -1,6 +1,7 @@
 #include "../include/app.h"
 
 #include <WiFi.h>
+#include <esp_wifi.h>
 
 // ==========================================================
 // Wi-Fi scanner engine.
@@ -20,6 +21,7 @@ static bool failed = false;
 
 static uint32_t scanStartedAt = 0;
 static uint32_t lastScanDoneAt = 0;
+static uint32_t scanGeneration = 0;
 static bool everScanned = false;
 
 static bool radioUp = false;
@@ -52,6 +54,10 @@ uint32_t wifiScanAgeMs() {
   }
 
   return millis() - lastScanDoneAt;
+}
+
+uint32_t wifiScanGeneration() {
+  return scanGeneration;
 }
 
 const char* wifiSecText(uint8_t authMode) {
@@ -101,7 +107,7 @@ void wifiScanRestart() {
     radioUp = true;
   }
 
- // Drop the previous results so the list does not show stale numbers while
+  // Drop the previous results so the list does not show stale numbers while
   // the new sweep is running
   apTotal = 0;
 
@@ -111,7 +117,10 @@ void wifiScanRestart() {
 
   WiFi.scanDelete();
 
-  WiFi.scanNetworks(true, true);   // async, include hidden SSIDs
+  int rc = WiFi.scanNetworks(true, true);   // async, include hidden SSIDs
+
+  Serial.printf("[wifi] scan start rc=%d heap=%u\n",
+                rc, (unsigned)ESP.getFreeHeap());
 }
 
 void wifiScanEnter() {
@@ -141,8 +150,11 @@ void wifiScanPoll() {
   if (!scanning) {
 
     // Keep the list fresh while it is on screen. Only refresh on the list page:
-    // reordering under the cursor on the detail page would be confusing.
-    if (hlAppIs("wifi.scan") && wifiScanAgeMs() > 20000) {
+    // reordering under the cursor on the detail page would be confusing. The
+    // audit is a derived view of the same scan, so it refreshes on the same
+    // schedule rather than running a second sweep of its own.
+    if ((hlAppIs("wifi.scan") || hlAppIs("wifi.audit")) &&
+        wifiScanAgeMs() > 20000) {
       wifiScanRestart();
     }
 
@@ -160,6 +172,8 @@ void wifiScanPoll() {
 
       scanning = false;
       failed = true;
+
+      Serial.println("[wifi] scan timeout");
     }
 
     return;
@@ -169,6 +183,8 @@ void wifiScanPoll() {
 
     scanning = false;
     failed = true;
+
+    Serial.printf("[wifi] scan failed rc=%d\n", found);
 
     return;
   }
@@ -205,6 +221,24 @@ void wifiScanPoll() {
     ap.channel = (uint8_t)WiFi.channel(i);
     ap.security = (uint8_t)WiFi.encryptionType(i);
 
+    ap.wps = false;
+    ap.pairwise = 0;
+    ap.group = 0;
+    ap.bandwidth = 0;
+
+    // The Arduino wrapper exposes only SSID / RSSI / auth mode. The raw record
+    // is indexed by the same number and carries WPS and the cipher suites,
+    // which is what makes the audit more than a second opinion on authmode.
+    wifi_ap_record_t* raw = (wifi_ap_record_t*)WiFi.getScanInfoByIndex(i);
+
+    if (raw != nullptr) {
+
+      ap.wps = raw->wps != 0;
+      ap.pairwise = (uint8_t)raw->pairwise_cipher;
+      ap.group = (uint8_t)raw->group_cipher;
+      ap.bandwidth = (uint8_t)raw->bandwidth;
+    }
+
     apTotal++;
   }
 
@@ -216,4 +250,7 @@ void wifiScanPoll() {
   failed = false;
   everScanned = true;
   lastScanDoneAt = millis();
+  scanGeneration++;
+
+  Serial.printf("[wifi] scan done, %d AP\n", apTotal);
 }

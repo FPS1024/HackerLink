@@ -36,6 +36,13 @@ void initRadio() {
   radioEnterPacketRx();
 }
 
+void radioIdle() {
+
+  rawDisarm();
+
+  radioMode = RMODE_OFF;
+}
+
 void radioEnterPacketRx() {
 
   rawDisarm();

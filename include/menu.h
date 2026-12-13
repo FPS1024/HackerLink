@@ -23,6 +23,7 @@ enum MenuId : uint8_t {
   MENU_BT,
   MENU_WIFI,
   MENU_NFC,
+  MENU_PLUGINS,
   MENU_COUNT
 };
 
